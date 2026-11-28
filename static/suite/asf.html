@@ -112,6 +112,11 @@ input.cin { width: 54px; padding: 2px 4px; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .note { font-size: 12px; border-radius: 5px; padding: 6px 9px; margin-top: 6px; }
 .note.warn { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn-line); }
+.grpbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0; font-size: 12.5px; }
+.grpbar .btn { padding: 3px 10px; font-size: 12.5px; }
+.grpbar select, .grpbar input[type=text] { font-size: 12.5px; padding: 3px 6px; max-width: 170px; }
+.grpbar .gsep { color: var(--ink-3, #888); margin-left: 8px; }
+
 .linkbtn { border: 0; background: none; padding: 0; color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; font-size: 12.5px; }
 .linkbtn:hover { color: var(--ink); }
 
@@ -281,6 +286,7 @@ td select { padding: 2px 4px; font-size: 12px; }
     <div class="card-head"><h2>疊圖</h2><p>把不同檔案、不同 sheet 的樣品畫在同一組座標軸上；點形與顏色一起區分樣品，黑白列印也分得出來</p></div>
     <div class="tabs ovtabs" id="ovTabs" role="tablist" aria-label="疊圖"></div>
     <div class="filters" id="ovCtl"></div>
+    <div id="ovGrp"></div>
     <div class="tbl-wrap"><table id="ovSeries"></table></div>
     <p class="muted small" id="ovNote" style="margin:8px 0 0"></p>
     <div id="ovPreview" class="gprev"></div>
@@ -328,6 +334,7 @@ td select { padding: 2px 4px; font-size: 12px; }
     <div class="card-head"><h2>α 比較：表格與長條圖</h2><p>把各筆資料的 α、R² 整理成論文用的表格和長條圖；顏色沿用「圖片樣式」的 Total / Alkane / Alkene 點顏色</p></div>
     <div class="filters" id="alCtl"></div>
     <div class="filters" id="alCtl2"></div>
+    <div id="alGrp"></div>
     <div class="tbl-wrap" style="max-height:340px;overflow-y:auto"><table id="alItems"></table></div>
     <div class="al-grid">
       <div style="min-width:0">
@@ -970,7 +977,7 @@ td select { padding: 2px 4px; font-size: 12px; }
   // Peak tables of removed samples are kept in state.trash, so a snapshot can bring a deleted sample back.
   // Tab, filter and which-editor-is-open choices are left out, so switching views never becomes an undo step.
   const LS_UNDO = 'asf-tool-undo-v1', MAXHIST = 40;
-  const lightOf = (st) => JSON.stringify({ samples: st.samples.map((x) => ({ id: x.id, file: x.file, sheet: x.sheet, label: x.label, cond: x.cond })), settings: st.settings, per: st.per, overlays: st.overlays || null, grid: st.grid || null, alpha: st.alpha || null, removedBuiltin: st.removedBuiltin || [] });
+  const lightOf = (st) => JSON.stringify({ samples: st.samples.map((x) => ({ id: x.id, file: x.file, sheet: x.sheet, label: x.label, cond: x.cond })), settings: st.settings, per: st.per, overlays: st.overlays || null, grid: st.grid || null, alpha: st.alpha || null, groups: st.groups || [], removedBuiltin: st.removedBuiltin || [] });
   let hist = { undo: [], redo: [] };
   try { const h = JSON.parse(__LS.getItem(LS_UNDO)); if (h && Array.isArray(h.undo) && Array.isArray(h.redo)) hist = h; } catch (e) { /* none yet */ }
   let prevLight = null, lastChange = 0, restoring = false;
@@ -1005,7 +1012,7 @@ td select { padding: 2px 4px; font-size: 12px; }
     state.samples.forEach((x) => { if (!keep.has(x.id)) state.trash = [{ sample: x, per: state.per[x.id] || null, at: Date.now() }].concat((state.trash || []).filter((y) => y.sample.id !== x.id)).slice(0, 12); });
     state.samples = L.samples.map((m) => { const pk = peaksFor(m.id); if (!pk) { missing.push(m.label); return null; } return Object.assign({}, m, { peaks: pk }); }).filter(Boolean);
     state.settings = L.settings; state.per = L.per || {}; state.removedBuiltin = L.removedBuiltin || [];
-    if (L.overlays) state.overlays = L.overlays; if (L.grid) state.grid = L.grid; if (L.alpha) state.alpha = L.alpha;
+    if (L.overlays) state.overlays = L.overlays; if (L.grid) state.grid = L.grid; if (L.alpha) state.alpha = L.alpha; state.groups = L.groups || [];
     if (!state.samples.some((x) => x.id === state.active) && state.samples.length) state.active = state.samples[0].id;
     return missing;
   }
@@ -1700,6 +1707,7 @@ td select { padding: 2px 4px; font-size: 12px; }
       <label class="field gt" for="ovTitle">標題 <input type="text" id="ovTitle" value="${esc(O.title)}" placeholder="${esc(D.title)}"></label>
       <label class="field" for="ovX">X 軸 <input type="text" id="ovX" value="${esc(O.x)}" placeholder="${esc(D.x)}" style="width:150px"></label>
       <label class="field" for="ovY">Y 軸 <input type="text" id="ovY" value="${esc(O.y)}" placeholder="${esc(D.y)}" style="width:150px"></label>`;
+    $('#ovGrp').innerHTML = GRP.bar('ov');
     $('#ovSeries').innerHTML = `<thead><tr><th>疊入</th><th>顏色 / 點形</th><th>圖例名稱</th><th>來源</th>${isASF ? '<th class="r">α</th><th class="r">R²</th><th>擬合範圍</th>' : ''}</tr></thead><tbody>${O.series.map((s, i) => {
       const smp = sampleById(s.sid); if (!smp) return '';
       const RR = resFor(s.sid), fit = isASF ? RR.asf[O.kind.slice(4)].fit : null;
@@ -1715,6 +1723,53 @@ td select { padding: 2px 4px; font-size: 12px; }
     $('#ovDl').innerHTML = downloads ? `<span class="dl">下載疊圖 <button type="button" class="btn" data-ovdl="png">PNG</button> <button type="button" class="btn" data-ovdl="svg">SVG</button></span>` : '<span class="muted small">這個檢視無法下載檔案</span>';
     updateOverlayPreview();
   }
+
+  // ---------- select all / none + saved data groups (ASF samples) ----------
+  let grpName = '';
+  const GRP = {
+    list: () => (state.groups || (state.groups = [])),
+    scopes: () => ({ ov: { items: () => ovState().series, id: (s) => s.sid, max: MAXSER, after: () => { renderOverlayEditor(); save(); } }, al: { items: () => alState().items, id: (s) => s.sid, after: () => { renderAlphaEditor(); save(); } } }),
+    bar(sc) {
+      const gs = GRP.list(), sel = (state.grpSel || {})[sc] || '';
+      return `<div class="grpbar"><button type="button" class="btn" data-gall="${sc}">全選</button><button type="button" class="btn" data-gnone="${sc}">取消全選</button><span class="gsep">資料群組</span>`
+        + `<select data-gsel="${sc}" aria-label="資料群組"><option value="">（選擇群組）</option>${gs.map((g) => `<option value="${esc(g.id)}"${g.id === sel ? ' selected' : ''}>${esc(g.name)}（${g.ids.length}）</option>`).join('')}</select>`
+        + `<button type="button" class="btn" data-gapply="${sc}"${sel ? '' : ' disabled'}>只選這組</button><button type="button" class="btn" data-gupd="${sc}"${sel ? '' : ' disabled'}>用目前勾選更新</button><button type="button" class="btn" data-gdel="${sc}"${sel ? '' : ' disabled'}>刪除群組</button>`
+        + `<input type="text" data-gname="${sc}" value="${esc(grpName)}" placeholder="群組名稱" aria-label="群組名稱"><button type="button" class="btn" data-gnew="${sc}">＋ 以目前勾選建立</button></div>`;
+    },
+    // handles one click / change; returns true when it did something
+    act(t, kind) {
+      const b = t.closest && t.closest('[data-gall],[data-gnone],[data-gapply],[data-gupd],[data-gdel],[data-gnew]');
+      const sc = kind === 'sel' ? t.dataset.gsel : b ? (b.dataset.gall || b.dataset.gnone || b.dataset.gapply || b.dataset.gupd || b.dataset.gdel || b.dataset.gnew) : null;
+      if (!sc) return false;
+      const S = GRP.scopes()[sc]; if (!S) return false;
+      const items = S.items(), gs = GRP.list(); state.grpSel = state.grpSel || {};
+      const setOn = (pred, why) => {
+        let n = 0, cut = 0;
+        items.forEach((it) => { let v = !!pred(it); if (v && S.max && n >= S.max) { v = false; cut++; } it.on = v; if (v) n++; });
+        S.after();
+        if (cut) toast(`這張圖最多 ${S.max} 筆，只選了前 ${S.max} 筆（${cut} 筆被略過）`);
+        else if (why) toast(why);
+      };
+      if (kind === 'sel') { state.grpSel[sc] = t.value; S.after(); return true; }
+      const cur = gs.find((g) => g.id === state.grpSel[sc]);
+      const onIds = () => items.filter((it) => it.on).map((it) => S.id(it));
+      if (b.dataset.gall != null) { setOn(() => true); return true; }
+      if (b.dataset.gnone != null) { setOn(() => false); return true; }
+      if (b.dataset.gapply != null) { if (!cur) return true; const s = new Set(cur.ids); setOn((it) => s.has(S.id(it)), `已套用「${cur.name}」`); return true; }
+      if (b.dataset.gupd != null) { if (!cur) return true; const nm = grpName.trim(); cur.ids = onIds(); if (nm) cur.name = nm; grpName = ''; S.after(); toast(`已更新「${cur.name}」（${cur.ids.length} 筆）`); return true; }
+      if (b.dataset.gdel != null) { if (!cur) return true; state.groups = gs.filter((g) => g !== cur); state.grpSel[sc] = ''; S.after(); toast(`已刪除群組「${cur.name}」`); return true; }
+      if (b.dataset.gnew != null) {
+        const ids = onIds(); if (!ids.length) { toast('先勾選至少一筆資料'); return true; }
+        const nm = grpName.trim() || `群組 ${gs.length + 1}`;
+        const g = { id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: nm, ids };
+        gs.push(g); state.grpSel[sc] = g.id; grpName = ''; S.after(); toast(`已建立「${nm}」（${ids.length} 筆）`); return true;
+      }
+      return false;
+    },
+  };
+  document.addEventListener('input', (e) => { if (e.target && e.target.dataset && e.target.dataset.gname != null) grpName = e.target.value; });
+  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.gsel != null) GRP.act(t, 'sel'); });
+  document.addEventListener('click', (e) => { GRP.act(e.target, 'click'); });
   let ovT;
   function updateOverlayPreview(delay) {
     clearTimeout(ovT);
@@ -1987,6 +2042,7 @@ td select { padding: 2px 4px; font-size: 12px; }
       <label class="field gt" for="alTitle">圖標題 <input type="text" id="alTitle" value="${esc(A.title)}" placeholder="${esc(isR2 ? T.titleR2 : T.title)}"></label>
       <label class="field" for="alX">X 軸 <input type="text" id="alX" value="${esc(A.x)}" placeholder="（不加）" style="width:130px"></label>
       <label class="field" for="alY">Y 軸 <input type="text" id="alY" value="${esc(A.y)}" placeholder="${esc(isR2 ? T.yR2 : T.y)}" style="width:130px"></label>`;
+    $('#alGrp').innerHTML = GRP.bar('al');
     $('#alItems').innerHTML = `<thead><tr><th>納入</th><th>順序</th><th>顯示名稱</th><th>來源</th><th class="r">α Total</th><th class="r">α Alkane</th><th class="r">α Alkene</th><th>這筆的寬度</th></tr></thead><tbody>${A.items.map((it, i) => {
       const smp = sampleById(it.sid), RR = resFor(it.sid), fa = (mm) => (RR.asf[mm].fit ? RR.asf[mm].fit.alpha.toFixed(3) : '—');
       return `<tr${it.on ? '' : ' class="excl"'}><td><input type="checkbox" data-alon="${i}"${it.on ? ' checked' : ''} aria-label="納入 ${esc(smp.label)}"></td>

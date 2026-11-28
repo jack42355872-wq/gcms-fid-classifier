@@ -54,6 +54,11 @@ button { cursor: pointer; }
 .btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .btn[disabled] { opacity: 0.45; cursor: default; }
 .btn.ghost { background: transparent; }
+.grpbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0; font-size: 12.5px; }
+.grpbar .btn { padding: 3px 10px; font-size: 12.5px; }
+.grpbar select, .grpbar input[type=text] { font-size: 12.5px; padding: 3px 6px; max-width: 170px; }
+.grpbar .gsep { color: var(--ink-3, #888); margin-left: 8px; }
+
 .linkbtn { border: 0; background: none; padding: 0; color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; font-size: 12.5px; }
 .linkbtn:hover { color: var(--ink); }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 18px; align-items: start; }
@@ -224,6 +229,7 @@ td.nowrap { white-space: nowrap; }
     <div class="filters" id="figCtl2"></div>
     <div class="filters" id="figCtl3"></div>
     <div class="filters" id="figCtl4"></div>
+    <div id="figGrp"></div>
     <div class="tbl-wrap" id="figItemsWrap" style="max-height:300px;overflow-y:auto"><table id="figItems"></table></div>
     <p class="muted small" id="figNote" style="margin:8px 0 0"></p>
     <div class="cgrid" id="figColors"></div>
@@ -1333,6 +1339,7 @@ td.nowrap { white-space: nowrap; }
     // runs included in this figure
     const showItems = F.type !== 'dist' && state.runs.length > 0;
     $('#figItemsWrap').hidden = !showItems;
+    $('#figGrp').innerHTML = showItems && !isTime(F) ? GRP.bar('fig') : '';
     if (showItems && isTime(F)) {
       // one row per time point: pick the saved run plotted there
       const TS = timeSlots(F), map = F.tmap || {};
@@ -1471,6 +1478,53 @@ td.nowrap { white-space: nowrap; }
     renderFigEditor(); renderGridEditor(); save();
     if (fk) { const el = document.querySelector(fk); if (el && el !== document.activeElement) el.focus({ preventScroll: true }); }
   }
+
+  // ---------- select all / none + saved data groups (TCD runs) ----------
+  let grpName = '';
+  const GRP = {
+    list: () => (state.groups || (state.groups = [])),
+    scopes: () => ({ fig: { items: () => curFig().items, id: (it) => it.rid, after: () => refreshFig() } }),
+    bar(sc) {
+      const gs = GRP.list(), sel = (state.grpSel || {})[sc] || '';
+      return `<div class="grpbar"><button type="button" class="btn" data-gall="${sc}">全選</button><button type="button" class="btn" data-gnone="${sc}">取消全選</button><span class="gsep">資料群組</span>`
+        + `<select data-gsel="${sc}" aria-label="資料群組"><option value="">（選擇群組）</option>${gs.map((g) => `<option value="${esc(g.id)}"${g.id === sel ? ' selected' : ''}>${esc(g.name)}（${g.ids.length}）</option>`).join('')}</select>`
+        + `<button type="button" class="btn" data-gapply="${sc}"${sel ? '' : ' disabled'}>只選這組</button><button type="button" class="btn" data-gupd="${sc}"${sel ? '' : ' disabled'}>用目前勾選更新</button><button type="button" class="btn" data-gdel="${sc}"${sel ? '' : ' disabled'}>刪除群組</button>`
+        + `<input type="text" data-gname="${sc}" value="${esc(grpName)}" placeholder="群組名稱" aria-label="群組名稱"><button type="button" class="btn" data-gnew="${sc}">＋ 以目前勾選建立</button></div>`;
+    },
+    // handles one click / change; returns true when it did something
+    act(t, kind) {
+      const b = t.closest && t.closest('[data-gall],[data-gnone],[data-gapply],[data-gupd],[data-gdel],[data-gnew]');
+      const sc = kind === 'sel' ? t.dataset.gsel : b ? (b.dataset.gall || b.dataset.gnone || b.dataset.gapply || b.dataset.gupd || b.dataset.gdel || b.dataset.gnew) : null;
+      if (!sc) return false;
+      const S = GRP.scopes()[sc]; if (!S) return false;
+      const items = S.items(), gs = GRP.list(); state.grpSel = state.grpSel || {};
+      const setOn = (pred, why) => {
+        let n = 0, cut = 0;
+        items.forEach((it) => { let v = !!pred(it); if (v && S.max && n >= S.max) { v = false; cut++; } it.on = v; if (v) n++; });
+        S.after();
+        if (cut) toast(`這張圖最多 ${S.max} 筆，只選了前 ${S.max} 筆（${cut} 筆被略過）`);
+        else if (why) toast(why);
+      };
+      if (kind === 'sel') { state.grpSel[sc] = t.value; S.after(); return true; }
+      const cur = gs.find((g) => g.id === state.grpSel[sc]);
+      const onIds = () => items.filter((it) => it.on).map((it) => S.id(it));
+      if (b.dataset.gall != null) { setOn(() => true); return true; }
+      if (b.dataset.gnone != null) { setOn(() => false); return true; }
+      if (b.dataset.gapply != null) { if (!cur) return true; const s = new Set(cur.ids); setOn((it) => s.has(S.id(it)), `已套用「${cur.name}」`); return true; }
+      if (b.dataset.gupd != null) { if (!cur) return true; const nm = grpName.trim(); cur.ids = onIds(); if (nm) cur.name = nm; grpName = ''; S.after(); toast(`已更新「${cur.name}」（${cur.ids.length} 筆）`); return true; }
+      if (b.dataset.gdel != null) { if (!cur) return true; state.groups = gs.filter((g) => g !== cur); state.grpSel[sc] = ''; S.after(); toast(`已刪除群組「${cur.name}」`); return true; }
+      if (b.dataset.gnew != null) {
+        const ids = onIds(); if (!ids.length) { toast('先勾選至少一筆資料'); return true; }
+        const nm = grpName.trim() || `群組 ${gs.length + 1}`;
+        const g = { id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: nm, ids };
+        gs.push(g); state.grpSel[sc] = g.id; grpName = ''; S.after(); toast(`已建立「${nm}」（${ids.length} 筆）`); return true;
+      }
+      return false;
+    },
+  };
+  document.addEventListener('input', (e) => { if (e.target && e.target.dataset && e.target.dataset.gname != null) grpName = e.target.value; });
+  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.gsel != null) GRP.act(t, 'sel'); });
+  document.addEventListener('click', (e) => { GRP.act(e.target, 'click'); });
   const inFig = (t) => t && t.closest && (t.closest('#figCard') || t.closest('#gridCard'));
   function figInput(t) {
     if (!inFig(t)) return false;
