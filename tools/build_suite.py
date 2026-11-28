@@ -9,12 +9,14 @@ first (shared storage + browser download stand-in). Module code itself is copied
 
 A module he revises later arrives as a whole HTML document, not as a tool-src entry. --module
 keeps that file in tools/src/<id>.html; from then on it wins over the tool-src copy, so rebuilding
-from an older index.html cannot bring the old module back.
+from an older index.html cannot bring the old module back. The document can be a plain export or
+a single-tool claude.ai artifact saved from its page: the frame runtime claude.ai injects is removed.
+Before rebuilding from a newer whole-suite index.html, check whether it supersedes a tools/src file;
+if it does, delete that file, or the older copy keeps overriding it.
 """
 import json
 import os
 import re
-import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,6 +66,24 @@ VENDOR = {
 }
 
 
+def read_standalone(path):
+    """The module document as he wrote it.
+
+    A tool published as its own claude.ai artifact and saved from there carries the frame runtime
+    that claude.ai injects into <head>, between two marker comments. It is not his code; drop it.
+    What is left is the same document as a plain single-file export.
+    """
+    text = open(path, encoding='utf-8').read()
+    runtime = r'<!-- frame-runtime -->.*?<!-- /frame-runtime -->'
+    n = len(re.findall(runtime, text, re.S))
+    if n > 1:
+        sys.exit(f'{path}: {n} frame-runtime blocks, expected at most one')
+    text = re.sub(runtime, '', text, flags=re.S)
+    if '__FRAME_PREAMBLE' in text:
+        sys.exit(f'{path}: frame runtime left over outside its marker comments')
+    return text
+
+
 def standalone_part(path):
     """A module exported on its own is a whole document; the suite keeps its head and body apart.
 
@@ -71,7 +91,7 @@ def standalone_part(path):
     store, so one backup covers every module). Exported alone they call localStorage directly,
     which would bypass that store: saved runs would not reach the backup or the overview card.
     """
-    text = open(path, encoding='utf-8').read()
+    text = read_standalone(path)
     m = re.match(r'\s*<!doctype html>\s*<html[^>]*>\s*<head>(.*?)</head>\s*<body>(.*)</body>\s*</html>\s*$',
                  text, re.S | re.I)
     if not m:
@@ -129,7 +149,8 @@ def main_module(tid, src):
     os.makedirs(OUT, exist_ok=True)
     kept = os.path.join(SRC, tid + '.html')
     part = standalone_part(src)
-    shutil.copyfile(src, kept)
+    with open(kept, 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write(read_standalone(src))
     write_module(tid, part)
     audit()
 
