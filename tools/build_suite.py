@@ -159,9 +159,12 @@ def main_module(tid, src):
     os.makedirs(SRC, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
     kept = os.path.join(SRC, tid + '.html')
+    # Read everything before opening the kept copy for writing: src may be that very file
+    # (rebuilding after a PATCHES change), and opening it for writing empties it first.
+    text = read_standalone(src)
     part = standalone_part(src)
     with open(kept, 'w', encoding='utf-8', newline='\n') as fh:
-        fh.write(read_standalone(src))
+        fh.write(text)
     write_module(tid, part)
     audit()
 
