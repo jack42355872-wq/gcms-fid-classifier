@@ -54,6 +54,17 @@ PATCHES = {
         ' data-exn="${o.key}:${p.n}" style="fill:transparent;cursor:pointer"',
         ' data-exn="${o.key}:${p.n}" cursor="pointer"',
     )],
+    # 2026-11-30 TCD artifact: the O/P note lists every olefin/paraffin without a result as "not in the calibration
+    # method", but a species is also missing from the results when the method has it and this run has no peak for it
+    # (the built-in sample: C2H4 and C4H10 are in the method, the note said to add them). Name the two cases apart.
+    # The ratio itself is unchanged: not detected stays blank, it is not turned into 0.
+    'tcd': [(
+        "R.op.forEach((q) => { if (q.o == null) missing.push(nm(q.n, 2 * q.n)); if (q.p == null) missing.push(nm(q.n, 2 * q.n + 2)); });",
+        "const undet = []; R.op.forEach((q) => [nm(q.n, 2 * q.n), nm(q.n, 2 * q.n + 2)].forEach((s, i) => { if ((i ? q.p : q.o) != null) return; (state.method.some((m) => m.role === 'hc' && String(m.name).trim().toUpperCase() === s) ? undet : missing).push(s); }));",
+    ), (
+        "$('#opNote').textContent = missing.length ? `校正方法裡沒有 ${[...new Set(missing)].join('、')}（名稱要寫成 CnH2n / CnH2n+2），對應的 O/P 算不出來；到「校正方法」新增那一列（RT、係數、角色＝烴類、碳數）。` : 'O/P = 烯烴出口流量 ÷ 烷烴出口流量（同碳數，所以等於莫耳比）。';",
+        "$('#opNote').textContent = (missing.length ? `校正方法裡沒有 ${[...new Set(missing)].join('、')}（名稱要寫成 CnH2n / CnH2n+2），對應的 O/P 算不出來；到「校正方法」新增那一列（RT、係數、角色＝烴類、碳數）。` : '') + (undet.length ? `${[...new Set(undet)].join('、')} 在校正方法裡，但這筆數據沒有對到峰，對應的 O/P 留空（沒偵測到不等於 0）。` : '') || 'O/P = 烯烴出口流量 ÷ 烷烴出口流量（同碳數，所以等於莫耳比）。';",
+    )],
 }
 
 

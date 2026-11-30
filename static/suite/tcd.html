@@ -59,6 +59,16 @@ button { cursor: pointer; }
 .grpbar select, .grpbar input[type=text] { font-size: 12.5px; padding: 3px 6px; max-width: 170px; }
 .grpbar .gsep { color: var(--ink-3, #888); margin-left: 8px; }
 
+.pchip { border: 1px solid var(--line); background: var(--surface); color: inherit; border-radius: 999px; padding: 2px 10px; font-size: 12.5px; cursor: pointer; }
+.pchip[aria-pressed=true] { background: var(--ink-2); color: var(--surface); border-color: var(--ink-2); }
+.pcat { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.pcat > b { min-width: 78px; font-size: 12.5px; }
+.lvwrap { display: flex; flex-wrap: wrap; gap: 14px 24px; }
+.lvbox { flex: 1 1 340px; min-width: 300px; }
+.lvbox h3 { margin: 8px 0 2px; font-size: 13px; }
+.lvbox svg { width: 100%; height: auto; display: block; }
+.pubtbl td, .pubtbl th { white-space: nowrap; }
+
 .linkbtn { border: 0; background: none; padding: 0; color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; font-size: 12.5px; }
 .linkbtn:hover { color: var(--ink); }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 18px; align-items: start; }
@@ -190,18 +200,28 @@ td.nowrap { white-space: nowrap; }
 
       <section class="card">
         <div class="card-head"><h2>校正方法</h2><p>每一列是一根峰；同名的列會加總（例如 CH₄ 的兩根峰各用自己的係數）</p></div>
+        <div class="grpbar" id="schemeBar"></div>
         <div class="tbl-wrap"><table id="method"></table></div>
-        <div class="line"><button type="button" class="linkbtn" id="btnAddRow">＋ 新增一列</button><button type="button" class="linkbtn" id="btnResetMethod">還原為 test.xlsx 的方法</button></div>
+        <div class="line"><button type="button" class="linkbtn" id="btnAddRow">＋ 新增一列</button><button type="button" class="linkbtn" id="btnResetMethod">還原為預設方法（新程序）</button></div>
       </section>
     </div>
 
     <div class="stack">
+      <section class="card" id="liveCard">
+        <div class="card-head"><h2>即時預覽：單筆組成</h2><p>改任何數據、校正方法或流量，這裡立刻跟著變；虛線框是對照用的舊值，右邊小字是差多少</p></div>
+        <div class="filters" id="liveCtl"></div>
+        <div class="lvwrap"><div class="lvbox"><h3>出口氣體組成（扣除空氣後，%）</h3><div id="liveGas"></div></div><div class="lvbox"><h3 id="liveProdT">產物選擇性（含 CO，%）</h3><div id="liveProd"></div></div></div>
+      </section>
+
       <section class="card">
         <div class="card-head"><h2>結果</h2><p id="resNote"></p></div>
         <div class="kpis" id="kpis"></div>
         <div class="tbl-wrap"><table id="results"></table></div>
         <h3 style="margin:14px 0 6px">Summary（跟你 Excel 第 46–48 列同樣的排法）</h3>
         <div class="tbl-wrap"><table id="summary"></table></div>
+        <h3 style="margin:14px 0 6px">烯/烷比（O/P，莫耳比）</h3>
+        <div class="tbl-wrap"><table id="opTbl"></table></div>
+        <p class="muted small" id="opNote" style="margin:6px 0 0"></p>
       </section>
 
       <section class="card">
@@ -220,6 +240,17 @@ td.nowrap { white-space: nowrap; }
     <div class="card-head"><h2>已存的數據</h2><p>每算完一組就存起來，最後一起匯出或複製到 Excel；點一列可以載回來修改</p></div>
     <div class="line" style="margin:0 0 10px"><label class="fld" style="flex-direction:row;align-items:center;gap:8px" for="runName">名稱 <input type="text" id="runName" placeholder="例如 300 °C · 20 bar · TOS 12 h" style="width:260px"></label><button type="button" class="btn primary" id="btnSave">存成一筆</button><button type="button" class="linkbtn" id="btnCopyRuns">複製這張表</button></div>
     <div class="tbl-wrap"><table id="runs"></table></div>
+  </section>
+
+  <section class="card" id="pubCard">
+    <div class="card-head"><h2>出版表格</h2><p>點選要放進表的資訊，再點選幾筆數據，下面直接預覽，可下載 Excel</p></div>
+    <div id="pubCat"></div>
+    <div class="filters" id="pubOpt"></div>
+    <div id="pubGrp"></div>
+    <div class="tbl-wrap" style="max-height:240px;overflow-y:auto"><table id="pubItems"></table></div>
+    <h3 style="margin:12px 0 6px">預覽</h3>
+    <div class="tbl-wrap"><table id="pubTbl" class="pubtbl"></table></div>
+    <div class="line" id="pubDl"></div>
   </section>
 
   <section class="card" id="figCard">
@@ -388,6 +419,12 @@ td.nowrap { white-space: nowrap; }
       YC1: r.hc.filter((x) => x.n === 1).reduce((t, x) => t + x.Y, 0),
       YC2C4: r.hc.filter((x) => x.n >= 2).reduce((t, x) => t + x.Y, 0),
     };
+    // olefin / paraffin ratio per carbon number (molar: same carbon number, so outlet-flow ratio). Needs both CnH2n and CnH2n+2 in the method.
+    r.op = [2, 3, 4].map((n) => {
+      const fl = (h) => { const m = r.hc.filter((x) => x.n === n && String(x.name).trim().toUpperCase() === `C${n}H${h}`); return m.length ? m.reduce((s, x) => s + x.fout, 0) : null; };
+      const o = fl(2 * n), p = fl(2 * n + 2);
+      return { n, o, p, ratio: o != null && p != null && isFinite(o) && isFinite(p) && p > 0 ? o / p : null };
+    });
     // checks
     r.carbonGas = ((Fco2out + FcoOut + r.hc.reduce((t, x) => t + x.n * x.fout, 0)) / Fco2in) * 100;
     r.h2Ratio = Fh2in / Fco2in;
@@ -410,7 +447,8 @@ td.nowrap { white-space: nowrap; }
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const f2 = (x, d = 2) => (x == null || !isFinite(x) ? '—' : (+x).toFixed(d));
   const SAMPLE = "Peak#\tRet.Time\tArea\tHeight\tConc.\tUnits\tMark\tCompound ID#\tCompound Name\tFinal Time\n1\t0.524\t68058.2\t15013.6\t13.98642\tppm\t\t1\tRT0.550\t0.556\n2\t0.669\t24146.8\t5254\t4.96233\tppm\tV\t2\tRT0.684\t0.687\n3\t0.904\t321200.2\t49040.6\t66.00882\t\tV\t\t\t1.121\n4\t2.062\t3611.7\t316.7\t0.74222\t\t\t\t\t1.559\n5\t2.438\t1630.9\t123.8\t0.33516\t\t\t\t\t2.147\n6\t4.046\t6057.2\t295.7\t1.24481\t\t\t\t\t2.675\n7\t5.431\t10095.9\t457\t2.07478\tppm\t\t3\tRT5.179\t3.584\n8\t6.133\t25125.7\t797.9\t5.16349\t\tV\t\t\t4.971\n9\t10.616\t14164.3\t249.8\t2.91087\tppm\t\t5\tRT10.776\t5.624\n10\t14.789\t12511\t161\t2.5711\t\tV\t\t\t6.226";
-  const DEFAULT_METHOD = () => [
+  // old procedure (previous default; matches the built-in SAMPLE peaks)
+  const OLD_METHOD = () => [
     { id: 'm1', name: 'Air', rt: 0.524, win: 0.08, f: 3.409e-5, role: 'inert', n: 0 },
     { id: 'm2', name: 'CH4', rt: 0.669, win: 0.08, f: 7.543e-5, role: 'hc', n: 1 },
     { id: 'm3', name: 'CO2', rt: 0.904, win: 0.15, f: 6.936e-5, role: 'co2', n: 1 },
@@ -422,12 +460,26 @@ td.nowrap { white-space: nowrap; }
     { id: 'm7', name: 'CO', rt: 14.789, win: 0.3, f: 0.00017407, role: 'co', n: 1 },
     { id: 'm9', name: 'C4H10', rt: 20.8, win: 0.4, f: 4.8111e-5, role: 'hc', n: 4 },
   ];
+  // new procedure (default)
+  const DEFAULT_METHOD = () => [
+    { id: 'm1', name: 'CH4', rt: 0.711, win: 0.15, f: 1.111e-4, role: 'hc', n: 1 },
+    { id: 'm2', name: 'CO2', rt: 1.105, win: 0.15, f: 8.706e-5, role: 'co2', n: 1 },
+    { id: 'm3', name: 'C2H4', rt: 1.8, win: 0.15, f: 8.1e-5, role: 'hc', n: 2 },
+    { id: 'm4', name: 'C2H6', rt: 2.407, win: 0.15, f: 8.171e-5, role: 'hc', n: 2 },
+    { id: 'm5', name: 'C3H6', rt: 10.1, win: 0.3, f: 5.909e-5, role: 'hc', n: 3 },
+    { id: 'm6', name: 'C3H8', rt: 12.11, win: 0.3, f: 6.37e-5, role: 'hc', n: 3 },
+    { id: 'm7', name: 'CH4', rt: 14.746, win: 0.3, f: 2.626e-4, role: 'hc', n: 1 },
+    { id: 'm8', name: 'CO', rt: 23.333, win: 0.3, f: 2.277e-4, role: 'co', n: 1 },
+    { id: 'm9', name: 'C4H8', rt: 26.5, win: 0.3, f: 5.32e-5, role: 'hc', n: 4 },
+    { id: 'm10', name: 'C4H10', rt: 28.202, win: 0.3, f: 5.846e-5, role: 'hc', n: 4 },
+  ];
+  const PRESETS = () => [{ id: 'preset-new', name: '新程序（預設）', method: DEFAULT_METHOD() }, { id: 'preset-old', name: '舊程序（原預設，對應範例峰）', method: OLD_METHOD() }];
   const ROLES = [['co2', 'CO₂ 反應物'], ['h2', 'H₂ 實測'], ['co', 'CO'], ['hc', '烴類'], ['inert', '空氣（扣除）'], ['is', '內標'], ['ignore', '不使用']];
   const fresh = () => ({
     cond: { T: 300, P: 20, GHSV: 3600, TOS: '' },
     flows: { h2: 240, co2: 66.7, out: 170, is: 0, outMode: 'direct' },
-    h2Mode: 'diff', h2Conc: '', liq57: '', liqC816: 87.14, liq16p: '', restLabel: '', mig2: true, mig3: true,
-    method: DEFAULT_METHOD(), paste: SAMPLE, ov: {}, runs: [], curRun: null,
+    h2Mode: 'diff', h2Conc: '', liq57: '', liqC816: 87.14, liq16p: '', restLabel: '', mig2: true, mig3: true, mig4: true,
+    method: DEFAULT_METHOD(), schemes: PRESETS(), schemeSel: 'preset-new', paste: '', ov: {}, runs: [], curRun: null,
   });
   const LS = 'tcd-tool-v1', LSH = 'tcd-tool-hist-v1';
   let state;
@@ -456,6 +508,181 @@ td.nowrap { white-space: nowrap; }
     if (state.method.filter((m) => String(m.name).trim() === 'CH4').length < 2 && !state.method.some((m) => m.id === 'm10')) state.method.push({ id: 'm10', name: 'CH4', rt: 10.616, win: 0.3, f: 2.0702e-4, role: 'hc', n: 1 });
     state.method.sort((a, b) => a.rt - b.rt);
     state.mig3 = true;
+  }
+
+
+  // ================= live single-run composition preview =================
+  const lvSnap = { cur: null, prev: null, base: null };
+  const lvRest = '#4a3aa7';
+  function lvData() {
+    const hcCol = (n) => HC_PAL[Math.max(0, Math.min(HC_PAL.length - 1, (n || 1) - 1))];
+    const gas = R.comps.filter((c) => c.norm != null && isFinite(c.norm)).map((c) => ({ k: c.name, v: c.norm, col: c.role === 'h2' ? 'var(--c-h2)' : c.role === 'co2' ? 'var(--c-co2)' : c.role === 'co' ? 'var(--c-co)' : hcCol(c.n) }));
+    const prod = (kind) => {
+      const o = [{ k: 'CO', v: kind === 'S' ? R.Sco : R.Yco, col: 'var(--c-co)' }];
+      R.hc.forEach((x) => o.push({ k: x.name, v: kind === 'S' ? x.Stot : x.Y, col: hcCol(x.n) }));
+      o.push({ k: R.restLabel, v: kind === 'S' ? R.SrestTot : R.Yrest, col: lvRest });
+      return o.filter((q) => q.v != null && isFinite(q.v));
+    };
+    return { gas, S: prod('S'), Y: prod('Y') };
+  }
+  const lvMap = (a) => Object.fromEntries(a.map((q) => [q.k, q.v]));
+  function lvBars(items, ghost, unit) {
+    const g = ghost || {}, rows = items.slice();
+    Object.keys(g).forEach((k) => { if (!rows.some((q) => q.k === k)) rows.push({ k, v: 0, col: '#999', gone: true }); });
+    const mx = Math.max(1e-9, ...rows.map((q) => Math.max(q.v, g[q.k] || 0))), W = 460, LX = 74, BX = 250, RH = 22;
+    const H = rows.length * RH + 6;
+    const body = rows.map((q, i) => {
+      const y = i * RH + 3, w = (q.v / mx) * BX, gw = ((g[q.k] || 0) / mx) * BX, has = ghost && (q.k in g);
+      const d = ghost ? q.v - (g[q.k] || 0) : 0, dtxt = ghost && Math.abs(d) >= 0.005 ? ` <tspan style="fill:${d > 0 ? 'var(--c-hc)' : 'var(--c-co)'}" font-size="10.5">${d > 0 ? '+' : ''}${d.toFixed(2)}${q.gone ? '（已無）' : has ? '' : '（新）'}</tspan>` : '';
+      return `<text x="${LX - 6}" y="${y + 14}" text-anchor="end" font-size="12" style="fill:var(--ink-2)">${esc(chem(q.k))}</text>`
+        + `<rect x="${LX}" y="${y + 3}" width="${Math.max(0, w).toFixed(1)}" height="${RH - 8}" rx="2" style="fill:${q.col}" opacity="0.85"/>`
+        + (ghost && has && Math.abs(d) >= 0.005 ? `<rect x="${LX}" y="${y + 1}" width="${Math.max(1, gw).toFixed(1)}" height="${RH - 4}" rx="2" fill="none" stroke-dasharray="3 2" style="stroke:var(--ink-2)" stroke-width="1"/>` : '')
+        + `<text x="${LX + Math.max(w, gw) + 6}" y="${y + 14}" font-size="11.5" style="fill:var(--ink-2)">${q.v.toFixed(2)}${dtxt}</text>`;
+    }).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(unit)}">${body}</svg>`;
+  }
+  function renderLive() {
+    if (!$('#liveCard')) return;
+    const mode = state.lvMode === 'Y' ? 'Y' : 'S', cmp = state.lvCmp || 'prev';
+    const d = lvData(), sig = JSON.stringify({ g: lvMap(d.gas), S: lvMap(d.S), Y: lvMap(d.Y) });
+    if (!lvSnap.cur) { lvSnap.cur = { sig, d }; lvSnap.base = { sig, d }; }
+    else if (lvSnap.cur.sig !== sig) { lvSnap.prev = lvSnap.cur; lvSnap.cur = { sig, d }; }
+    const gh = cmp === 'base' ? lvSnap.base : lvSnap.prev;
+    const ghost = gh && gh.sig !== sig ? gh.d : null;
+    $('#liveCtl').innerHTML = `<span class="seg" role="group" aria-label="右圖內容"><button type="button" class="btn${mode === 'S' ? ' primary' : ''}" data-lvm="S">選擇性</button><button type="button" class="btn${mode === 'Y' ? ' primary' : ''}" data-lvm="Y">產率</button></span>`
+      + `<label class="field" for="lvCmp">對照 <select id="lvCmp"><option value="prev"${cmp === 'prev' ? ' selected' : ''}>上一次修改前</option><option value="base"${cmp === 'base' ? ' selected' : ''}>固定基準</option></select></label>`
+      + `<button type="button" class="btn" id="lvSetBase">把現在設為基準</button>`
+      + `<span class="muted small">${ghost ? '虛線框 = ' + (cmp === 'base' ? '基準' : '上一次') + '的值' : '還沒有可對照的舊值（改一下數據就會出現）'}</span>`;
+    $('#liveGas').innerHTML = lvBars(d.gas, ghost ? lvMap(ghost.gas) : null, 'gas');
+    $('#liveProdT').textContent = mode === 'S' ? '產物選擇性（含 CO，合計 100%）' : '產物產率（以入口 CO₂ 的碳為基準，%）';
+    $('#liveProd').innerHTML = lvBars(d[mode], ghost ? lvMap(ghost[mode]) : null, 'products');
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target, b = t.closest && t.closest('[data-lvm]');
+    if (b) { state.lvMode = b.dataset.lvm; renderLive(); save(); return; }
+    if (t.id === 'lvSetBase') { if (lvSnap.cur) lvSnap.base = lvSnap.cur; renderLive(); toast('已把目前結果設為基準'); }
+  });
+  document.addEventListener('change', (e) => { if (e.target && e.target.id === 'lvCmp') { state.lvCmp = e.target.value; renderLive(); save(); } });
+
+  // ================= publication table =================
+  const PUB_DEF = () => ({ sel: ['Xco2', 'Xh2'], items: [], digits: 2, basis: 'total', orient: 'rows', lang: 'zh', cond: true });
+  function pubState() {
+    const P0 = state.pub || (state.pub = PUB_DEF());
+    const ids = new Set(state.runs.map((r) => r.id)); ids.add('cur');
+    P0.items = (P0.items || []).filter((it) => ids.has(it.rid));
+    const have = new Set(P0.items.map((it) => it.rid));
+    if (!have.has('cur')) P0.items.unshift({ rid: 'cur', on: false });
+    state.runs.forEach((r) => { if (!have.has(r.id)) P0.items.push({ rid: r.id, on: true }); });
+    return P0;
+  }
+  const pubRes = (rid) => (rid === 'cur' ? R : runRes(state.runs.find((r) => r.id === rid)));
+  const pubName = (rid, zh) => (rid === 'cur' ? (zh ? '（目前計算）' : '(current)') : state.runs.find((r) => r.id === rid).name);
+  function pubCatalog(lang) {
+    const zh = lang !== 'en', P0 = pubState();
+    const all = P0.items.map((it) => pubRes(it.rid)).filter(Boolean);
+    const hc = new Map(), comps = new Map(), cuts = new Set(), rest = new Set();
+    all.forEach((x) => { x.hc.forEach((h) => hc.set(h.name, h.n)); x.comps.forEach((c) => { if (c.norm != null) comps.set(c.name, c.role); }); (x.cuts || []).forEach((c) => { if (c.frac != null) cuts.add(c.key); }); rest.add(x.restLabel); });
+    const hcs = [...hc].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(([n]) => n);
+    const rl = rest.size === 1 ? [...rest][0] : 'C5+';
+    const cutL = { c57: 'C5–C7', c816: 'C8–C16', c16p: 'C16+' }, cutK = ['c57', 'c816', 'c16p'].filter((k) => cuts.has(k));
+    const sfx = { S: zh ? ' 選擇性 (%)' : ' selectivity (%)', Y: zh ? ' 產率 (%)' : ' yield (%)', C: zh ? ' 濃度 (%)' : ' conc. (%)' };
+    const cat = [
+      { id: 'conv', name: zh ? '轉化率' : 'Conversion', items: [{ k: 'Xco2', l: zh ? 'CO₂ 轉化率 (%)' : 'CO2 conversion (%)' }, { k: 'Xh2', l: zh ? 'H₂ 轉化率 (%)' : 'H2 conversion (%)' }] },
+      { id: 'sel', name: zh ? '選擇性' : 'Selectivity', items: [{ k: 'S:CO', l: 'CO' + sfx.S }].concat(hcs.map((n) => ({ k: 'S:' + n, l: n + sfx.S })), [{ k: 'S:rest', l: rl + sfx.S }], cutK.map((c) => ({ k: 'S:' + c, l: cutL[c] + sfx.S }))) },
+      { id: 'yld', name: zh ? '產率' : 'Yield', items: [{ k: 'Y:CO', l: 'CO' + sfx.Y }].concat(hcs.map((n) => ({ k: 'Y:' + n, l: n + sfx.Y })), [{ k: 'Y:rest', l: rl + sfx.Y }], cutK.map((c) => ({ k: 'Y:' + c, l: cutL[c] + sfx.Y }))) },
+      { id: 'comp', name: zh ? '濃度組成' : 'Composition', items: [...comps].sort((a, b) => ({ h2: 0, co2: 1, co: 2 }[a[1]] ?? 3) - ({ h2: 0, co2: 1, co: 2 }[b[1]] ?? 3) || (hc.get(a[0]) || 0) - (hc.get(b[0]) || 0)).map(([n]) => ({ k: 'C:' + n, l: n + sfx.C })) },
+      { id: 'op', name: zh ? '烯/烷比' : 'O/P ratio', items: [2, 3, 4].map((n) => ({ k: 'OP' + n, l: `O/P C${n}` })) },
+      { id: 'other', name: zh ? '其他' : 'Other', items: [{ k: 'carbonGas', l: zh ? '氣相碳回收 (%)' : 'Gas carbon recovery (%)' }] },
+    ];
+    return cat;
+  }
+  function pubVal(x, k, basis) {
+    if (!x) return null;
+    const cf = basis === 'cofree', f = fin;
+    if (k === 'Xco2') return f(x.Xco2); if (k === 'Xh2') return f(x.Xh2); if (k === 'carbonGas') return f(x.carbonGas);
+    if (k[0] === 'O' && k[1] === 'P') { const q = x.op && x.op.find((o) => 'OP' + o.n === k); return q ? f(q.ratio) : null; }
+    const [kind, name] = [k[0], k.slice(2)];
+    if (kind === 'C') { const c = x.comps.find((q) => q.name === name); return c ? f(c.norm) : null; }
+    if (name === 'CO') return kind === 'S' ? (cf ? null : f(x.Sco)) : f(x.Yco);
+    if (name === 'rest') return kind === 'S' ? f(cf ? x.Srest : x.SrestTot) : f(x.Yrest);
+    if (name === 'c57' || name === 'c816' || name === 'c16p') { const c = (x.cuts || []).find((q) => q.key === name); return !c || c.frac == null ? null : f(kind === 'S' ? (cf ? c.S : c.Stot) : c.Y); }
+    const h = x.hc.find((q) => q.name === name); return h ? f(kind === 'S' ? (cf ? h.S : h.Stot) : h.Y) : null;
+  }
+  function pubAoa() {
+    const P0 = pubState(), zh = P0.lang !== 'en', cat = pubCatalog(P0.lang), d = Math.max(0, Math.min(6, +P0.digits | 0));
+    const sel = new Set(P0.sel || []), metr = []; cat.forEach((c) => c.items.forEach((i) => { if (sel.has(i.k)) metr.push(i); }));
+    const on = P0.items.filter((it) => it.on && pubRes(it.rid));
+    const cols = [{ l: zh ? '名稱' : 'Sample', f: (it) => pubName(it.rid, zh) }];
+    if (P0.cond) [['T', 'T (°C)'], ['P', 'P (bar)'], ['GHSV', 'GHSV (mL g⁻¹ h⁻¹)'], ['TOS', 'TOS (h)']].forEach(([k, l]) => {
+      const cv = (it) => (it.rid === 'cur' ? state.cond[k] : (state.runs.find((r) => r.id === it.rid).cond || {})[k]);
+      if (on.some((it) => isNum(cv(it)))) cols.push({ l, f: (it) => (isNum(cv(it)) ? +cv(it) : null) });
+    });
+    metr.forEach((m) => cols.push({ op: m.k[0] === 'O' && m.k[1] === 'P', l: m.l, f: (it) => { const v = pubVal(pubRes(it.rid), m.k, P0.basis); return v == null ? null : +v.toFixed(m.k[0] === 'O' && m.k[1] === 'P' ? Math.max(d, 2) : d); } }));
+    const nCond = cols.length - metr.length - 1;
+    let aoa = [cols.map((c) => c.l)].concat(on.map((it) => cols.map((c) => c.f(it))));
+    let mask = aoa.map((row, i) => row.map((_, j) => i > 0 && j >= 1 + nCond ? (cols[j].op ? Math.max(d, 2) : d) : -1));
+    if (P0.orient === 'cols') { const tr = (m) => m[0].map((_, j) => m.map((row) => row[j])); aoa = tr(aoa); mask = tr(mask); }
+    return { aoa, mask, nMetric: metr.length, nRun: on.length };
+  }
+  function renderPub() {
+    if (!$('#pubCard')) return;
+    const P0 = pubState(), cat = pubCatalog(P0.lang), sel = new Set(P0.sel || []);
+    $('#pubCat').innerHTML = cat.map((c) => c.items.length ? `<div class="pcat"><b>${esc(c.name)}</b><button type="button" class="linkbtn" data-pcat="${c.id}">全選／清除</button>${c.items.map((i) => `<button type="button" class="pchip" data-pk="${esc(i.k)}" aria-pressed="${sel.has(i.k)}">${esc(i.l)}</button>`).join('')}</div>` : '').join('');
+    $('#pubOpt').innerHTML = `<label class="field" for="pubDig">小數位數 <input type="number" id="pubDig" min="0" max="6" step="1" value="${P0.digits}" style="width:56px"></label>`
+      + `<label class="field" for="pubBasis">選擇性基準 <select id="pubBasis"><option value="total"${P0.basis === 'total' ? ' selected' : ''}>含 CO（合計 100%）</option><option value="cofree"${P0.basis === 'cofree' ? ' selected' : ''}>扣除 CO</option></select></label>`
+      + `<label class="field" for="pubOri">排法 <select id="pubOri"><option value="rows"${P0.orient === 'rows' ? ' selected' : ''}>一筆數據一列</option><option value="cols"${P0.orient === 'cols' ? ' selected' : ''}>一筆數據一欄（轉置）</option></select></label>`
+      + `<label class="field" for="pubLang">表頭語言 <select id="pubLang"><option value="zh"${P0.lang !== 'en' ? ' selected' : ''}>中文</option><option value="en"${P0.lang === 'en' ? ' selected' : ''}>English</option></select></label>`
+      + `<label class="field" for="pubCond"><input type="checkbox" id="pubCond"${P0.cond ? ' checked' : ''}> 附操作條件（T、P、GHSV、TOS）</label>`;
+    $('#pubGrp').innerHTML = GRP.bar('pub');
+    $('#pubItems').innerHTML = `<thead><tr><th>納入</th><th>順序</th><th>數據</th><th class="r">X CO₂</th></tr></thead><tbody>${P0.items.map((it, k) => {
+      const x = pubRes(it.rid);
+      return `<tr${it.on ? '' : ' class="dim"'}><td><input type="checkbox" data-pi="${k}"${it.on ? ' checked' : ''} aria-label="納入"></td><td class="nowrap"><button type="button" class="linkbtn" data-pmv="${k}" data-dir="-1"${k === 0 ? ' disabled' : ''} aria-label="上移">↑</button> <button type="button" class="linkbtn" data-pmv="${k}" data-dir="1"${k === P0.items.length - 1 ? ' disabled' : ''} aria-label="下移">↓</button></td><td>${esc(pubName(it.rid, true))}</td><td class="r mono">${x ? f2(x.Xco2) : '—'}</td></tr>`;
+    }).join('')}</tbody>`;
+    const { aoa, mask, nMetric, nRun } = pubAoa();
+    if (!nMetric || !nRun) { $('#pubTbl').innerHTML = `<tbody><tr><td class="muted">${!nMetric ? '先在上面點選要放進表的資訊' : '再勾選至少一筆數據'}</td></tr></tbody>`; }
+    else {
+      const cell = (v, dd) => (v == null ? '—' : typeof v === 'number' ? (dd >= 0 ? v.toFixed(dd) : v) : esc(v));
+      $('#pubTbl').innerHTML = `<thead><tr>${aoa[0].map((h, j) => `<th class="${j ? 'r' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${aoa.slice(1).map((row, r0) => `<tr>${row.map((v, j) => `<td class="${j ? 'r mono' : ''}">${cell(v, mask[r0 + 1][j])}</td>`).join('')}</tr>`).join('')}</tbody>`;
+    }
+    $('#pubDl').innerHTML = `<button type="button" class="linkbtn" id="pubCopy">複製表格</button>${downloads ? ' · <button type="button" class="btn primary" id="pubXlsx">下載 Excel</button>' : ''}`;
+  }
+  const pubAct = () => { renderPub(); save(); };
+  document.addEventListener('click', async (e) => {
+    const t = e.target; if (!t.closest || !t.closest('#pubCard')) return;
+    const P0 = pubState(); let b;
+    if ((b = t.closest('[data-pk]'))) { const s = new Set(P0.sel); if (s.has(b.dataset.pk)) s.delete(b.dataset.pk); else s.add(b.dataset.pk); P0.sel = [...s]; pubAct(); return; }
+    if ((b = t.closest('[data-pcat]'))) { const c = pubCatalog(P0.lang).find((q) => q.id === b.dataset.pcat), ks = c.items.map((i) => i.k), s = new Set(P0.sel), all = ks.every((k) => s.has(k)); ks.forEach((k) => (all ? s.delete(k) : s.add(k))); P0.sel = [...s]; pubAct(); return; }
+    if ((b = t.closest('[data-pmv]'))) { const i = +b.dataset.pmv, j = i + +b.dataset.dir; if (j >= 0 && j < P0.items.length) { const x = P0.items[i]; P0.items[i] = P0.items[j]; P0.items[j] = x; } pubAct(); return; }
+    if (t.id === 'pubCopy') { const { aoa } = pubAoa(); copyText(aoa.map((r) => r.map((v) => (v == null ? '' : v)).join('\t')).join('\n'), '已複製表格，可直接貼到 Excel / Word'); return; }
+    if (t.id === 'pubXlsx') {
+      if (!downloads || typeof XLSX === 'undefined') { toast('這個檢視無法下載檔案，可用「複製表格」'); return; }
+      const { aoa, mask, nMetric, nRun } = pubAoa(); if (!nMetric || !nRun) { toast('先選資訊和數據'); return; }
+      const ws = XLSX.utils.aoa_to_sheet(aoa.map((r) => r.map((v) => (v == null ? '' : v))));
+      aoa.forEach((r, i) => r.forEach((v, j) => { const c = ws[XLSX.utils.encode_cell({ r: i, c: j })]; if (c && typeof v === 'number' && mask[i][j] >= 0) c.z = mask[i][j] ? '0.' + '0'.repeat(mask[i][j]) : '0'; }));
+      ws['!cols'] = aoa[0].map((_, j) => ({ wch: Math.min(34, Math.max(8, ...aoa.map((r) => String(r[j] == null ? '' : r[j]).length)) + 2) }));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Table');
+      const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      try { await downloads.save({ filename: 'TCD_publication_table.xlsx', data: new Blob([buf]) }); toast('已下載 TCD_publication_table.xlsx'); } catch (err) { toast('下載失敗'); }
+    }
+  });
+  document.addEventListener('change', (e) => {
+    const t = e.target; if (!t.closest || !t.closest('#pubCard')) return;
+    const P0 = pubState();
+    if (t.id === 'pubDig') { const v = parseInt(t.value, 10); P0.digits = isFinite(v) ? Math.max(0, Math.min(6, v)) : 2; }
+    else if (t.id === 'pubBasis') P0.basis = t.value;
+    else if (t.id === 'pubOri') P0.orient = t.value;
+    else if (t.id === 'pubLang') P0.lang = t.value;
+    else if (t.id === 'pubCond') P0.cond = t.checked;
+    else if (t.dataset.pi != null) P0.items[+t.dataset.pi].on = t.checked;
+    else return;
+    pubAct();
+  });
+
+  // one-time (mig4): add the two preset calibration schemes; the user's current method is left untouched
+  if (!state.mig4) {
+    state.schemes = state.schemes || [];
+    PRESETS().forEach((p) => { if (!state.schemes.some((s) => s.id === p.id)) state.schemes.unshift(p); });
+    state.mig4 = true;
   }
 
   // ---------- undo / redo (whole state is small, so snapshots are the full JSON) ----------
@@ -532,6 +759,30 @@ td.nowrap { white-space: nowrap; }
     const h2row = state.h2Mode !== 'measured' ? `<tr><td></td><td></td><td></td><td>H2（${state.h2Mode === 'input' ? '直接輸入' : '差減'}）</td><td></td><td class="r mono">${isFinite(h2.raw) ? h2.raw.toFixed(4) : '—'}</td></tr>` : '';
     $('#peaks').innerHTML = `<thead><tr><th>Peak#</th><th class="r">Ret.Time</th><th class="r">Area</th><th>指定為</th><th class="r">係數</th><th class="r">濃度 %</th></tr></thead><tbody>${rows}${h2row}<tr class="sum"><td colspan="5">合計</td><td class="r mono">${(sumRaw + (state.h2Mode !== 'measured' && isFinite(h2.raw) ? h2.raw : 0)).toFixed(2)}</td></tr></tbody>`;
   }
+  // ---------- saved calibration schemes ----------
+  let schemeName = '';
+  const schemes = () => (state.schemes || (state.schemes = []));
+  const sameMethod = (a, b) => JSON.stringify(a.map((m) => [m.name, +m.rt, +m.win, +m.f, m.role, +m.n])) === JSON.stringify(b.map((m) => [m.name, +m.rt, +m.win, +m.f, m.role, +m.n]));
+  function renderSchemes() {
+    const el = $('#schemeBar'); if (!el) return;
+    const ss = schemes(), cur = ss.find((s) => s.id === state.schemeSel), dirty = cur && !sameMethod(cur.method, state.method);
+    el.innerHTML = `<span class="gsep" style="margin-left:0">校正方案</span><select id="schemeSel" aria-label="校正方案"><option value="">（選擇方案）</option>${ss.map((s) => `<option value="${esc(s.id)}"${s.id === state.schemeSel ? ' selected' : ''}>${esc(s.name)}（${s.method.length} 列）</option>`).join('')}</select>`
+      + `<button type="button" class="btn" id="schemeApply"${cur ? '' : ' disabled'}>套用</button><button type="button" class="btn" id="schemeUpd"${cur ? '' : ' disabled'}>用目前方法更新</button><button type="button" class="btn" id="schemeDel"${cur ? '' : ' disabled'}>刪除</button>`
+      + `<input type="text" id="schemeName" value="${esc(schemeName)}" placeholder="方案名稱" aria-label="方案名稱"><button type="button" class="btn" id="schemeNew">＋ 存成新方案</button>`
+      + (cur ? `<span class="muted small">${dirty ? '目前方法和「' + esc(cur.name) + '」不同（已修改）' : '目前方法 = 「' + esc(cur.name) + '」'}</span>` : '');
+  }
+  function schemeClick(t) {
+    const ss = schemes(), cur = ss.find((s) => s.id === state.schemeSel);
+    const copy = () => JSON.parse(JSON.stringify(state.method));
+    if (t.id === 'schemeNew') { const nm = schemeName.trim() || `方案 ${ss.length + 1}`; const s = { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: nm, method: copy() }; ss.push(s); state.schemeSel = s.id; schemeName = ''; renderAll(); toast(`已存成方案「${nm}」`); return true; }
+    if (t.id === 'schemeApply') { if (!cur) return true; state.method = JSON.parse(JSON.stringify(cur.method)); state.ov = {}; renderAll(true); toast(`已套用「${cur.name}」；峰的手動指定已重設`, { label: '上一步', fn: () => step(-1) }); return true; }
+    if (t.id === 'schemeUpd') { if (!cur) return true; cur.method = copy(); const nm = schemeName.trim(); if (nm) cur.name = nm; schemeName = ''; renderAll(); toast(`已更新「${cur.name}」`); return true; }
+    if (t.id === 'schemeDel') { if (!cur) return true; state.schemes = ss.filter((s) => s !== cur); state.schemeSel = ''; renderAll(); toast(`已刪除方案「${cur.name}」`); return true; }
+    return false;
+  }
+  document.addEventListener('click', (e) => { if (e.target && e.target.id) schemeClick(e.target); });
+  document.addEventListener('input', (e) => { if (e.target && e.target.id === 'schemeName') schemeName = e.target.value; });
+  document.addEventListener('change', (e) => { if (e.target && e.target.id === 'schemeSel') { state.schemeSel = e.target.value; renderSchemes(); save(); } });
   function renderMethod() {
     $('#method').innerHTML = `<thead><tr><th>成分</th><th class="r">RT (min)</th><th class="r">± 容許</th><th class="r">係數 %/面積</th><th>角色</th><th class="r">碳數</th><th></th></tr></thead><tbody>${state.method.map((m, i) => `<tr>
       <td><input type="text" data-mf="name" data-i="${i}" value="${esc(m.name)}" style="width:72px" aria-label="成分名稱"></td>
@@ -561,11 +812,18 @@ td.nowrap { white-space: nowrap; }
       ${row('', esc(R.restLabel) + '（差減）', `≥${nmax + 1}`, null, R.Yrest, R.Srest, R.SrestTot)}
       ${cutRows}
       <tr class="sum"><td>合計（CO + 烴類 + ${esc(R.restLabel)}）</td><td class="r mono">${f2(R.Yco + R.hc.reduce((t, x) => t + x.Y, 0) + R.Yrest)}</td><td class="r mono"><b>${f2(R.Sco + R.hc.reduce((t, x) => t + x.Stot, 0) + R.SrestTot)}</b></td><td class="r mono muted">${f2(R.hc.reduce((t, x) => t + x.S, 0) + R.Srest)}</td><td></td><td></td></tr></tbody>`;
+    {
+      const nm = (n, h) => `C${n}H${h}`, missing = [];
+      const undet = []; R.op.forEach((q) => [nm(q.n, 2 * q.n), nm(q.n, 2 * q.n + 2)].forEach((s, i) => { if ((i ? q.p : q.o) != null) return; (state.method.some((m) => m.role === 'hc' && String(m.name).trim().toUpperCase() === s) ? undet : missing).push(s); }));
+      $('#opTbl').innerHTML = `<thead><tr><th></th><th>烯</th><th class="r">烯 出口流量</th><th>烷</th><th class="r">烷 出口流量</th><th class="r">O/P</th></tr></thead><tbody>${R.op.map((q) => `<tr><td>C${q.n}</td><td>${nm(q.n, 2 * q.n)}</td><td class="r mono">${q.o == null ? '—' : f2(q.o, 4)}</td><td>${nm(q.n, 2 * q.n + 2)}</td><td class="r mono">${q.p == null ? '—' : f2(q.p, 4)}</td><td class="r mono"><b>${q.ratio == null ? '—' : f2(q.ratio, 3)}</b></td></tr>`).join('')}</tbody>`;
+      $('#opNote').textContent = (missing.length ? `校正方法裡沒有 ${[...new Set(missing)].join('、')}（名稱要寫成 CnH2n / CnH2n+2），對應的 O/P 算不出來；到「校正方法」新增那一列（RT、係數、角色＝烴類、碳數）。` : '') + (undet.length ? `${[...new Set(undet)].join('、')} 在校正方法裡，但這筆數據沒有對到峰，對應的 O/P 留空（沒偵測到不等於 0）。` : '') || 'O/P = 烯烴出口流量 ÷ 烷烴出口流量（同碳數，所以等於莫耳比）。';
+    }
     const sum = summaryRow();
     $('#summary').innerHTML = `<thead><tr><th class="r">CO₂ conv.</th><th class="r">H₂ conv.</th><th class="r">CO yield</th><th class="r">CO sele.</th><th class="r">Sel. C1</th><th class="r">Sel. ${midLab}</th><th class="r">Sel. ${esc(R.restLabel)}</th><th class="r">Sel. C5–C7</th><th class="r">Sel. C8–C16</th><th class="r">Sel. C16+</th><th class="r">Sel. sum</th><th class="r">Yield C1</th><th class="r">Yield ${midLab}</th><th class="r">Yield ${esc(R.restLabel)}</th><th class="r">Yield C5–C7</th><th class="r">Yield C8–C16</th><th class="r">Yield C16+</th></tr></thead><tbody><tr>${sum.map((v) => `<td class="r mono">${f2(v)}</td>`).join('')}</tr></tbody>`;
     renderChecks(over);
     renderFx();
     updateFigPreview(150);
+    renderLive(); renderPub();
   }
   function summaryRow() {
     const s = sumObj(R);
@@ -615,7 +873,7 @@ td.nowrap { white-space: nowrap; }
   function renderRuns() {
     const rs = state.runs;
     if (!rs.length) { $('#runs').innerHTML = '<tbody><tr><td class="muted">還沒有存任何一筆。算好之後按「存成一筆」。</td></tr></tbody>'; return; }
-    $('#runs').innerHTML = `<thead><tr><th>名稱</th><th class="r">T</th><th class="r">P</th><th class="r">GHSV</th><th class="r">TOS</th><th class="r">X CO₂</th><th class="r">X H₂</th><th class="r">S CO</th><th class="r">Y CO</th><th class="r">S C1</th><th class="r">S C2–Cn</th><th class="r">S 差減</th><th class="r">S C5–C7</th><th class="r">S C8–C16</th><th class="r">S C16+</th><th class="r">Y C5–C7</th><th class="r">Y C8–C16</th><th class="r">Y C16+</th><th class="r">氣相碳 %</th><th>標記</th><th></th></tr></thead><tbody>${rs.map((r, i) => { const s = runSum(r); return `<tr class="click${state.curRun === i ? ' cur' : ''}" data-load="${i}"><td>${esc(r.name)}</td><td class="r mono">${esc(r.cond.T)}</td><td class="r mono">${esc(r.cond.P)}</td><td class="r mono">${esc(r.cond.GHSV)}</td><td class="r mono">${esc(r.cond.TOS ?? '')}</td>${['Xco2', 'Xh2', 'Sco', 'Yco', 'SC1', 'SC2n', 'Srest', 'S57', 'S816', 'S16p', 'Y57', 'Y816', 'Y16p', 'carbonGas'].map((k) => `<td class="r mono">${f2(s[k])}</td>`).join('')}<td>${s.Xh2 > s.Xh2Max + 1e-9 ? '<span class="pill b">H₂ 超過上限</span>' : ''}</td><td><button type="button" class="linkbtn" data-rdel="${i}" aria-label="刪除 ${esc(r.name)}">×</button></td></tr>`; }).join('')}</tbody>`;
+    $('#runs').innerHTML = `<thead><tr><th>名稱</th><th class="r">T</th><th class="r">P</th><th class="r">GHSV</th><th class="r">TOS</th><th class="r">X CO₂</th><th class="r">X H₂</th><th class="r">S CO</th><th class="r">Y CO</th><th class="r">S C1</th><th class="r">S C2–Cn</th><th class="r">S 差減</th><th class="r">S C5–C7</th><th class="r">S C8–C16</th><th class="r">S C16+</th><th class="r">Y C5–C7</th><th class="r">Y C8–C16</th><th class="r">Y C16+</th><th class="r">氣相碳 %</th><th class="r">O/P C2</th><th class="r">O/P C3</th><th class="r">O/P C4</th><th>標記</th><th></th></tr></thead><tbody>${rs.map((r, i) => { const s = runSum(r); return `<tr class="click${state.curRun === i ? ' cur' : ''}" data-load="${i}"><td>${esc(r.name)}</td><td class="r mono">${esc(r.cond.T)}</td><td class="r mono">${esc(r.cond.P)}</td><td class="r mono">${esc(r.cond.GHSV)}</td><td class="r mono">${esc(r.cond.TOS ?? '')}</td>${['Xco2', 'Xh2', 'Sco', 'Yco', 'SC1', 'SC2n', 'Srest', 'S57', 'S816', 'S16p', 'Y57', 'Y816', 'Y16p', 'carbonGas'].map((k) => `<td class="r mono">${f2(s[k])}</td>`).join('')}${['OP2', 'OP3', 'OP4'].map((k) => `<td class="r mono">${s[k] == null ? '—' : f2(s[k], 3)}</td>`).join('')}<td>${s.Xh2 > s.Xh2Max + 1e-9 ? '<span class="pill b">H₂ 超過上限</span>' : ''}</td><td><button type="button" class="linkbtn" data-rdel="${i}" aria-label="刪除 ${esc(r.name)}">×</button></td></tr>`; }).join('')}</tbody>`;
   }
   function focusKey() {
     const a = document.activeElement; if (!a || a === document.body) return null;
@@ -632,7 +890,7 @@ td.nowrap { white-space: nowrap; }
     compute();
     if (withInputs) { renderInputs(); renderMethod(); $('#paste').value = state.paste; }
     else { const fr = document.activeElement && document.activeElement.closest && document.activeElement.closest('#condForm'); if (!fr) renderInputs(); else $('#flowModes').innerHTML.length && renderModesOnly(); }
-    renderPeaks(); renderResults(); renderRuns(); renderFigEditor(); renderGridEditor(); save();
+    renderPeaks(); renderResults(); renderRuns(); renderFigEditor(); renderGridEditor(); renderSchemes(); save();
   }
   function renderModesOnly() { const F = state.flows, ratio = F.co2 > 0 ? F.h2 / F.co2 : NaN; const b = $('#flowModes b'); if (b) b.textContent = f2(ratio); }
 
@@ -643,13 +901,14 @@ td.nowrap { white-space: nowrap; }
     const cS = (k) => { const c = cut(k); return c && c.frac != null ? c.Stot : null; }, cY = (k) => { const c = cut(k); return c && c.frac != null ? c.Y : null; };
     const g = x.groups || {};
     return { Xco2: x.Xco2, Xh2: x.Xh2, Xh2Max: x.Xh2Max, Sco: x.Sco, Yco: x.Yco, SC1: g.C1t, SC2n: g.C2C4t, Srest: x.SrestTot, S57: cS('c57'), S816: cS('c816'), S16p: cS('c16p'),
-      Ssum: x.Sco + (g.C1t || 0) + (g.C2C4t || 0) + x.SrestTot, YC1: g.YC1, YC2n: g.YC2C4, Yrest: x.Yrest, Y57: cY('c57'), Y816: cY('c816'), Y16p: cY('c16p'), carbonGas: x.carbonGas, restLabel: x.restLabel, Fout: x.Fout };
+      Ssum: x.Sco + (g.C1t || 0) + (g.C2C4t || 0) + x.SrestTot, YC1: g.YC1, YC2n: g.YC2C4, Yrest: x.Yrest, Y57: cY('c57'), Y816: cY('c816'), Y16p: cY('c16p'), carbonGas: x.carbonGas, restLabel: x.restLabel, Fout: x.Fout,
+      OP2: x.op ? x.op[0].ratio : null, OP3: x.op ? x.op[1].ratio : null, OP4: x.op ? x.op[2].ratio : null };
   }
   function snapRes() { return Object.assign(sumObj(R), { hc: R.hc.map((x) => ({ name: x.name, n: x.n, fout: x.fout, Y: x.Y, S: x.S, Stot: x.Stot })) }); }
   // a saved run is recomputed from its own stored inputs, so old runs follow the same basis as new ones
   const runSum = (r) => { const x = runRes(r); return x ? sumObj(x) : r.res; };
-  const RUNHEAD = ['Name', 'T (°C)', 'P (bar)', 'GHSV', 'TOS (h)', 'F_H2,in', 'F_CO2,in', 'F_out', 'CO2 conv. (%)', 'H2 conv. (%)', 'H2 conv. max (%)', 'CO yield (%)', 'CO sele. (%)', 'Sel. C1 (%)', 'Sel. C2-Cn (%)', 'Sel. rest (%)', 'Rest label', 'Sel. C5-C7 (%)', 'Sel. C8-C16 (%)', 'Sel. C16+ (%)', 'Sel. sum (%)', 'C5-C7 in rest (%)', 'C8-C16 in rest (%)', 'C16+ in rest (%)', 'Yield C1 (%)', 'Yield C2-Cn (%)', 'Yield rest (%)', 'Yield C5-C7 (%)', 'Yield C8-C16 (%)', 'Yield C16+ (%)', 'Gas carbon recovery (%)'];
-  const runRow = (r) => { const s = runSum(r); return [r.name, r.cond.T, r.cond.P, r.cond.GHSV, r.cond.TOS, r.flows.h2, r.flows.co2, s.Fout == null ? '' : +(+s.Fout).toFixed(3), s.Xco2, s.Xh2, s.Xh2Max, s.Yco, s.Sco, s.SC1, s.SC2n, s.Srest, s.restLabel, s.S57, s.S816, s.S16p, s.Ssum, r.liq57, r.liqC816, r.liq16p, s.YC1, s.YC2n, s.Yrest, s.Y57, s.Y816, s.Y16p, s.carbonGas].map((v) => (typeof v === 'number' && isFinite(v) ? +v.toFixed(4) : v ?? '')); };
+  const RUNHEAD = ['Name', 'T (°C)', 'P (bar)', 'GHSV', 'TOS (h)', 'F_H2,in', 'F_CO2,in', 'F_out', 'CO2 conv. (%)', 'H2 conv. (%)', 'H2 conv. max (%)', 'CO yield (%)', 'CO sele. (%)', 'Sel. C1 (%)', 'Sel. C2-Cn (%)', 'Sel. rest (%)', 'Rest label', 'Sel. C5-C7 (%)', 'Sel. C8-C16 (%)', 'Sel. C16+ (%)', 'Sel. sum (%)', 'C5-C7 in rest (%)', 'C8-C16 in rest (%)', 'C16+ in rest (%)', 'Yield C1 (%)', 'Yield C2-Cn (%)', 'Yield rest (%)', 'Yield C5-C7 (%)', 'Yield C8-C16 (%)', 'Yield C16+ (%)', 'Gas carbon recovery (%)', 'O/P C2', 'O/P C3', 'O/P C4'];
+  const runRow = (r) => { const s = runSum(r); return [r.name, r.cond.T, r.cond.P, r.cond.GHSV, r.cond.TOS, r.flows.h2, r.flows.co2, s.Fout == null ? '' : +(+s.Fout).toFixed(3), s.Xco2, s.Xh2, s.Xh2Max, s.Yco, s.Sco, s.SC1, s.SC2n, s.Srest, s.restLabel, s.S57, s.S816, s.S16p, s.Ssum, r.liq57, r.liqC816, r.liq16p, s.YC1, s.YC2n, s.Yrest, s.Y57, s.Y816, s.Y16p, s.carbonGas, s.OP2, s.OP3, s.OP4].map((v) => (typeof v === 'number' && isFinite(v) ? +v.toFixed(4) : v ?? '')); };
 
   // ---------- events ----------
   const NUMF = { cT: ['cond', 'T'], cP: ['cond', 'P'], cG: ['cond', 'GHSV'], cTOS: ['cond', 'TOS'], fH2: ['flows', 'h2'], fCO2: ['flows', 'co2'], fOut: ['flows', 'out'], fIS: ['flows', 'is'] };
@@ -680,8 +939,8 @@ td.nowrap { white-space: nowrap; }
     const h2 = t.closest('[data-h2]'); if (h2) { state.h2Mode = h2.dataset.h2; if (h2.dataset.h2 === 'measured' && !state.method.some((m) => m.role === 'h2')) toast('實測模式需要在校正方法裡新增一列 H₂（角色選「H₂（實測）」）'); renderAll(true); return; }
     const md = t.closest('[data-mdel]'); if (md) { const i = +md.dataset.mdel, gone = state.method[i]; state.method.splice(i, 1); renderAll(true); toast(`已刪除「${gone.name}」`, { label: '上一步', fn: () => step(-1) }); return; }
     if (t.id === 'btnAddRow') { state.method.push({ id: 'm' + Date.now().toString(36), name: '新成分', rt: 0, win: 0.15, f: 0.0001, role: 'hc', n: 1 }); renderAll(true); return; }
-    if (t.id === 'btnResetMethod') { state.method = DEFAULT_METHOD(); state.ov = {}; renderAll(true); toast('已還原校正方法', { label: '上一步', fn: () => step(-1) }); return; }
-    if (t.id === 'btnSample') { state.paste = SAMPLE; state.ov = {}; renderAll(true); return; }
+    if (t.id === 'btnResetMethod') { state.method = DEFAULT_METHOD(); state.ov = {}; renderAll(true); toast('已還原為新程序預設方法', { label: '上一步', fn: () => step(-1) }); return; }
+    if (t.id === 'btnSample') { state.paste = SAMPLE; state.ov = {}; const swap = !sameMethod(state.method, OLD_METHOD()); if (swap) state.method = OLD_METHOD(); renderAll(true); toast(swap ? '範例峰是舊程序的，已改用舊程序方法' : '已載入範例', swap ? { label: '上一步', fn: () => step(-1) } : undefined); return; }
     if (t.id === 'btnClearPaste') { state.paste = ''; state.ov = {}; renderAll(true); $('#paste').focus(); return; }
     if (t.id === 'btnUndo') { step(-1); return; }
     if (t.id === 'btnRedo') { step(1); return; }
@@ -712,6 +971,7 @@ td.nowrap { white-space: nowrap; }
       ...R.hc.map((x) => [x.name, f2(x.Y, 4), f2(x.Stot, 4), f2(x.S, 4), f2(x.fout, 4)]), [R.restLabel + ' (by difference)', f2(R.Yrest, 4), f2(R.SrestTot, 4), f2(R.Srest, 4), ''],
       ...R.cuts.filter((c) => c.frac != null).map((c) => ['  ' + c.label.replace('–', '-') + ` (${f2(c.frac * 100, 2)}% of rest)`, f2(c.Y, 4), f2(c.Stot, 4), f2(c.S, 4), '']),
       ['Sum', f2(R.Yco + R.hc.reduce((t, x) => t + x.Y, 0) + R.Yrest, 4), f2(R.Sco + R.hc.reduce((t, x) => t + x.Stot, 0) + R.SrestTot, 4), f2(R.hc.reduce((t, x) => t + x.S, 0) + R.Srest, 4), ''],
+      [], ...R.op.map((q) => [`O/P C${q.n} (C${q.n}H${2 * q.n} / C${q.n}H${2 * q.n + 2}, molar)`, q.ratio == null ? '' : f2(q.ratio, 4)]),
       [], ['Gas carbon recovery (%)', f2(R.carbonGas, 4)], ['H2 conversion upper bound (%)', f2(R.Xh2Max, 4)]];
     return lines.map((r) => r.join('\t')).join('\n');
   }
@@ -1483,7 +1743,7 @@ td.nowrap { white-space: nowrap; }
   let grpName = '';
   const GRP = {
     list: () => (state.groups || (state.groups = [])),
-    scopes: () => ({ fig: { items: () => curFig().items, id: (it) => it.rid, after: () => refreshFig() } }),
+    scopes: () => ({ fig: { items: () => curFig().items, id: (it) => it.rid, after: () => refreshFig() }, pub: { items: () => pubState().items, id: (it) => it.rid, after: () => { renderPub(); save(); } } }),
     bar(sc) {
       const gs = GRP.list(), sel = (state.grpSel || {})[sc] || '';
       return `<div class="grpbar"><button type="button" class="btn" data-gall="${sc}">全選</button><button type="button" class="btn" data-gnone="${sc}">取消全選</button><span class="gsep">資料群組</span>`
