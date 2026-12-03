@@ -210,7 +210,7 @@ td.nowrap { white-space: nowrap; }
       <section class="card" id="liveCard">
         <div class="card-head"><h2>即時預覽：單筆組成</h2><p>改任何數據、校正方法或流量，這裡立刻跟著變；虛線框是對照用的舊值，右邊小字是差多少</p></div>
         <div class="filters" id="liveCtl"></div>
-        <div class="lvwrap"><div class="lvbox"><h3>出口氣體組成（扣除空氣後，%）</h3><div id="liveGas"></div></div><div class="lvbox"><h3 id="liveProdT">產物選擇性（含 CO，%）</h3><div id="liveProd"></div></div></div>
+        <div class="lvwrap"><div class="lvbox"><h3>出口氣體組成（扣除空氣後，%）</h3><div id="liveGas"></div><div class="tbl-wrap"><table id="liveGasTbl"></table></div></div><div class="lvbox"><h3 id="liveProdT">產物選擇性（含 CO，%）</h3><div id="liveProd"></div><div class="tbl-wrap"><table id="liveProdTbl"></table></div></div></div>
       </section>
 
       <section class="card">
@@ -239,7 +239,8 @@ td.nowrap { white-space: nowrap; }
   <section class="card">
     <div class="card-head"><h2>已存的數據</h2><p>每算完一組就存起來，最後一起匯出或複製到 Excel；點一列可以載回來修改</p></div>
     <div class="line" style="margin:0 0 10px"><label class="fld" style="flex-direction:row;align-items:center;gap:8px" for="runName">名稱 <input type="text" id="runName" placeholder="例如 300 °C · 20 bar · TOS 12 h" style="width:260px"></label><button type="button" class="btn primary" id="btnSave">存成一筆</button><button type="button" class="linkbtn" id="btnCopyRuns">複製這張表</button></div>
-    <div class="tbl-wrap"><table id="runs"></table></div>
+    <div id="runTools"></div>
+    <div class="tbl-wrap" style="max-height:520px;overflow-y:auto"><table id="runs"></table></div>
   </section>
 
   <section class="card" id="pubCard">
@@ -541,6 +542,15 @@ td.nowrap { white-space: nowrap; }
     }).join('');
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(unit)}">${body}</svg>`;
   }
+  function lvTable(items, ghost, name, unit) {
+    const g = ghost || {}, rows = items.slice();
+    Object.keys(g).forEach((k) => { if (!rows.some((q) => q.k === k)) rows.push({ k, v: null }); });
+    const sum = items.reduce((s, q) => s + q.v, 0), gs = ghost ? Object.values(g).reduce((s, v) => s + v, 0) : null;
+    const dl = (a, b) => { if (a == null || b == null) return ''; const d = a - b; return Math.abs(d) < 0.005 ? '0.00' : (d > 0 ? '+' : '') + d.toFixed(2); };
+    const cls = (a, b) => { if (a == null || b == null) return ''; const d = a - b; return Math.abs(d) < 0.005 ? '' : d > 0 ? ' style="color:var(--c-hc)"' : ' style="color:var(--c-co)"'; };
+    const f = (v) => (v == null ? '—' : v.toFixed(2));
+    return `<thead><tr><th>${name}</th><th class="r">${unit}</th>${ghost ? '<th class="r">對照</th><th class="r">差</th>' : ''}</tr></thead><tbody>${rows.map((q) => { const o = ghost ? (q.k in g ? g[q.k] : null) : null; return `<tr><td>${esc(chem(q.k))}</td><td class="r mono">${f(q.v)}</td>${ghost ? `<td class="r mono">${f(o)}</td><td class="r mono"${cls(q.v, o)}>${q.v == null ? '（已無）' : o == null ? '（新）' : dl(q.v, o)}</td>` : ''}</tr>`; }).join('')}<tr><td><b>合計</b></td><td class="r mono"><b>${f(sum)}</b></td>${ghost ? `<td class="r mono">${f(gs)}</td><td class="r mono">${dl(sum, gs)}</td>` : ''}</tr></tbody>`;
+  }
   function renderLive() {
     if (!$('#liveCard')) return;
     const mode = state.lvMode === 'Y' ? 'Y' : 'S', cmp = state.lvCmp || 'prev';
@@ -556,6 +566,8 @@ td.nowrap { white-space: nowrap; }
     $('#liveGas').innerHTML = lvBars(d.gas, ghost ? lvMap(ghost.gas) : null, 'gas');
     $('#liveProdT').textContent = mode === 'S' ? '產物選擇性（含 CO，合計 100%）' : '產物產率（以入口 CO₂ 的碳為基準，%）';
     $('#liveProd').innerHTML = lvBars(d[mode], ghost ? lvMap(ghost[mode]) : null, 'products');
+    $('#liveGasTbl').innerHTML = lvTable(d.gas, ghost ? lvMap(ghost.gas) : null, '成分', '濃度 %');
+    $('#liveProdTbl').innerHTML = lvTable(d[mode], ghost ? lvMap(ghost[mode]) : null, '產物', mode === 'S' ? '選擇性 %' : '產率 %');
   }
   document.addEventListener('click', (e) => {
     const t = e.target, b = t.closest && t.closest('[data-lvm]');
@@ -870,10 +882,51 @@ td.nowrap { white-space: nowrap; }
     $('#fx').innerHTML = lines.map(([l, e]) => `<div><div class="lab">${l}</div><div class="eq">${esc(e)}</div></div>`).join('') +
       `<div class="chk info"><b>選擇性基準</b><div class="d">摘要、已存的數據和匯出的 Excel 都用含 CO 的基準（S = Y ÷ X_CO₂），CO、烴類、${esc(R.restLabel)} 合計 100%。原本 Excel 用的扣除 CO 基準留在結果表最後一欄當參考。</div></div>`;
   }
+  // ---------- saved-runs: search, group filter, selection ----------
+  const runUI = () => (state.runUI = Object.assign({ q: '', g: '', sel: {} }, state.runUI || {}));
+  const groupsOf = (r) => (state.groups || []).filter((g) => g.ids.includes(r.id));
+  function runVisible(r) {
+    const u = runUI();
+    if (u.g === '__none') { if (groupsOf(r).length) return false; }
+    else if (u.g) { const g = (state.groups || []).find((q) => q.id === u.g); if (!g || !g.ids.includes(r.id)) return false; }
+    const terms = String(u.q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return true;
+    const c = r.cond || {}, hay = `${r.name} T${c.T} ${c.T}°C P${c.P} ${c.P}bar GHSV${c.GHSV} ${c.GHSV} TOS${c.TOS ?? ''} ${c.TOS ?? ''}h ${groupsOf(r).map((g) => g.name).join(' ')}`.toLowerCase();
+    return terms.every((q) => hay.includes(q));
+  }
+  const visibleRuns = () => state.runs.filter(runVisible);
+  function renderRunTools() {
+    const el = $('#runTools'); if (!el) return;
+    if (!state.runs.length) { el.innerHTML = ''; return; }
+    const u = runUI(), gs = state.groups || [], sel = (state.grpSel || {}).rs || '', nSel = visibleRuns().filter((r) => u.sel[r.id]).length;
+    el.innerHTML = `<div class="grpbar"><input type="search" id="runQ" value="${esc(u.q)}" placeholder="搜尋：名稱、溫度、壓力、GHSV、TOS、群組名（空白分隔＝都要符合）" style="width:340px;max-width:100%" aria-label="搜尋已存的數據">`
+      + `<label class="field" for="runG">只看 <select id="runG"><option value="">全部</option><option value="__none"${u.g === '__none' ? ' selected' : ''}>未分組</option>${gs.map((g) => `<option value="${esc(g.id)}"${u.g === g.id ? ' selected' : ''}>${esc(g.name)}（${g.ids.filter((id) => state.runs.some((r) => r.id === id)).length}）</option>`).join('')}</select></label>`
+      + `<span class="muted small" id="runCnt"></span></div>`
+      + GRP.bar('rs')
+      + `<div class="grpbar"><button type="button" class="btn" id="runGAdd"${sel && nSel ? '' : ' disabled'}>勾選的加入選定群組</button><button type="button" class="btn" id="runGRem"${sel && nSel ? '' : ' disabled'}>勾選的從選定群組移出</button><span class="muted small">勾選只算目前看得到的列；點列的其他地方是載回修改</span></div>`;
+    runCount();
+  }
+  function runCount() { const e = $('#runCnt'); if (e) { const v = visibleRuns().length; e.textContent = `顯示 ${v} / 共 ${state.runs.length} 筆，已勾 ${visibleRuns().filter((r) => runUI().sel[r.id]).length} 筆`; } }
+  document.addEventListener('input', (e) => { if (e.target && e.target.id === 'runQ') { runUI().q = e.target.value; renderRuns(); runCount(); save(); } });
+  document.addEventListener('change', (e) => {
+    const t = e.target; if (!t) return;
+    if (t.id === 'runG') { runUI().g = t.value; renderRuns(); renderRunTools(); save(); return; }
+    if (t.dataset && t.dataset.rsel != null) { runUI().sel[t.dataset.rsel] = t.checked; runCount(); save(); }
+  });
+  document.addEventListener('click', (e) => {
+    const t = e.target; if (!t || !t.id) return;
+    if (t.id !== 'runGAdd' && t.id !== 'runGRem') return;
+    const g = (state.groups || []).find((q) => q.id === (state.grpSel || {}).rs); if (!g) return;
+    const ids = visibleRuns().filter((r) => runUI().sel[r.id]).map((r) => r.id);
+    if (t.id === 'runGAdd') g.ids = [...new Set(g.ids.concat(ids))]; else g.ids = g.ids.filter((id) => !ids.includes(id));
+    renderAll(); toast(`${t.id === 'runGAdd' ? '已加入' : '已移出'}「${g.name}」${ids.length} 筆`);
+  });
   function renderRuns() {
     const rs = state.runs;
     if (!rs.length) { $('#runs').innerHTML = '<tbody><tr><td class="muted">還沒有存任何一筆。算好之後按「存成一筆」。</td></tr></tbody>'; return; }
-    $('#runs').innerHTML = `<thead><tr><th>名稱</th><th class="r">T</th><th class="r">P</th><th class="r">GHSV</th><th class="r">TOS</th><th class="r">X CO₂</th><th class="r">X H₂</th><th class="r">S CO</th><th class="r">Y CO</th><th class="r">S C1</th><th class="r">S C2–Cn</th><th class="r">S 差減</th><th class="r">S C5–C7</th><th class="r">S C8–C16</th><th class="r">S C16+</th><th class="r">Y C5–C7</th><th class="r">Y C8–C16</th><th class="r">Y C16+</th><th class="r">氣相碳 %</th><th class="r">O/P C2</th><th class="r">O/P C3</th><th class="r">O/P C4</th><th>標記</th><th></th></tr></thead><tbody>${rs.map((r, i) => { const s = runSum(r); return `<tr class="click${state.curRun === i ? ' cur' : ''}" data-load="${i}"><td>${esc(r.name)}</td><td class="r mono">${esc(r.cond.T)}</td><td class="r mono">${esc(r.cond.P)}</td><td class="r mono">${esc(r.cond.GHSV)}</td><td class="r mono">${esc(r.cond.TOS ?? '')}</td>${['Xco2', 'Xh2', 'Sco', 'Yco', 'SC1', 'SC2n', 'Srest', 'S57', 'S816', 'S16p', 'Y57', 'Y816', 'Y16p', 'carbonGas'].map((k) => `<td class="r mono">${f2(s[k])}</td>`).join('')}${['OP2', 'OP3', 'OP4'].map((k) => `<td class="r mono">${s[k] == null ? '—' : f2(s[k], 3)}</td>`).join('')}<td>${s.Xh2 > s.Xh2Max + 1e-9 ? '<span class="pill b">H₂ 超過上限</span>' : ''}</td><td><button type="button" class="linkbtn" data-rdel="${i}" aria-label="刪除 ${esc(r.name)}">×</button></td></tr>`; }).join('')}</tbody>`;
+    const ui = runUI(), vis = rs.map((r, i) => ({ r, i })).filter((p) => runVisible(p.r));
+    if (!vis.length) { $('#runs').innerHTML = '<tbody><tr><td class="muted">沒有符合的數據。清除搜尋字或把群組篩選改成「全部」。</td></tr></tbody>'; return; }
+    $('#runs').innerHTML = `<thead><tr><th></th><th>名稱</th><th class="r">T</th><th class="r">P</th><th class="r">GHSV</th><th class="r">TOS</th><th class="r">X CO₂</th><th class="r">X H₂</th><th class="r">S CO</th><th class="r">Y CO</th><th class="r">S C1</th><th class="r">S C2–Cn</th><th class="r">S 差減</th><th class="r">S C5–C7</th><th class="r">S C8–C16</th><th class="r">S C16+</th><th class="r">Y C5–C7</th><th class="r">Y C8–C16</th><th class="r">Y C16+</th><th class="r">氣相碳 %</th><th class="r">O/P C2</th><th class="r">O/P C3</th><th class="r">O/P C4</th><th>標記</th><th></th></tr></thead><tbody>${vis.map(({ r, i }) => { const s = runSum(r); return `<tr class="click${state.curRun === i ? ' cur' : ''}" data-load="${i}"><td class="rselcell"><input type="checkbox" data-rsel="${esc(r.id)}"${ui.sel[r.id] ? ' checked' : ''} aria-label="選取 ${esc(r.name)}"></td><td>${esc(r.name)}${groupsOf(r).map((g) => ` <span class="pill">${esc(g.name)}</span>`).join('')}</td><td class="r mono">${esc(r.cond.T)}</td><td class="r mono">${esc(r.cond.P)}</td><td class="r mono">${esc(r.cond.GHSV)}</td><td class="r mono">${esc(r.cond.TOS ?? '')}</td>${['Xco2', 'Xh2', 'Sco', 'Yco', 'SC1', 'SC2n', 'Srest', 'S57', 'S816', 'S16p', 'Y57', 'Y816', 'Y16p', 'carbonGas'].map((k) => `<td class="r mono">${f2(s[k])}</td>`).join('')}${['OP2', 'OP3', 'OP4'].map((k) => `<td class="r mono">${s[k] == null ? '—' : f2(s[k], 3)}</td>`).join('')}<td>${s.Xh2 > s.Xh2Max + 1e-9 ? '<span class="pill b">H₂ 超過上限</span>' : ''}</td><td><button type="button" class="linkbtn" data-rdel="${i}" aria-label="刪除 ${esc(r.name)}">×</button></td></tr>`; }).join('')}</tbody>`;
   }
   function focusKey() {
     const a = document.activeElement; if (!a || a === document.body) return null;
@@ -890,7 +943,7 @@ td.nowrap { white-space: nowrap; }
     compute();
     if (withInputs) { renderInputs(); renderMethod(); $('#paste').value = state.paste; }
     else { const fr = document.activeElement && document.activeElement.closest && document.activeElement.closest('#condForm'); if (!fr) renderInputs(); else $('#flowModes').innerHTML.length && renderModesOnly(); }
-    renderPeaks(); renderResults(); renderRuns(); renderFigEditor(); renderGridEditor(); renderSchemes(); save();
+    renderPeaks(); renderResults(); renderRuns(); renderFigEditor(); renderGridEditor(); renderSchemes(); renderRunTools(); save();
   }
   function renderModesOnly() { const F = state.flows, ratio = F.co2 > 0 ? F.h2 / F.co2 : NaN; const b = $('#flowModes b'); if (b) b.textContent = f2(ratio); }
 
@@ -951,7 +1004,7 @@ td.nowrap { white-space: nowrap; }
       state.curRun = state.runs.length - 1; $('#runName').value = ''; renderAll(); toast(`已存「${name}」`); return;
     }
     const rd = t.closest('[data-rdel]'); if (rd) { e.stopPropagation(); const i = +rd.dataset.rdel, gone = state.runs[i]; state.runs.splice(i, 1); if (state.curRun === i) state.curRun = null; renderAll(); toast(`已刪除「${gone.name}」`, { label: '上一步', fn: () => step(-1) }); return; }
-    const ld = t.closest('[data-load]'); if (ld) { const r = state.runs[+ld.dataset.load]; Object.assign(state, { cond: { ...r.cond }, flows: { ...r.flows }, h2Mode: r.h2Mode, h2Conc: r.h2Conc ?? '', liq57: r.liq57 ?? '', liqC816: r.liqC816, liq16p: r.liq16p ?? '', restLabel: r.restLabel, method: JSON.parse(JSON.stringify(r.method)), paste: r.paste, ov: { ...r.ov }, curRun: +ld.dataset.load }); $('#runName').value = r.name; renderAll(true); toast(`已載入「${r.name}」；修改後再按「存成一筆」會存成新的一筆`); return; }
+    const ld = t.closest('[data-load]'); if (ld && !t.closest('.rselcell')) { const r = state.runs[+ld.dataset.load]; Object.assign(state, { cond: { ...r.cond }, flows: { ...r.flows }, h2Mode: r.h2Mode, h2Conc: r.h2Conc ?? '', liq57: r.liq57 ?? '', liqC816: r.liqC816, liq16p: r.liq16p ?? '', restLabel: r.restLabel, method: JSON.parse(JSON.stringify(r.method)), paste: r.paste, ov: { ...r.ov }, curRun: +ld.dataset.load }); $('#runName').value = r.name; renderAll(true); toast(`已載入「${r.name}」；修改後再按「存成一筆」會存成新的一筆`); return; }
     if (t.id === 'btnCopy') { copyText(currentTSV(), '已複製目前結果，可直接貼到 Excel'); return; }
     if (t.id === 'btnCopyRuns') { copyText([RUNHEAD].concat(state.runs.map(runRow)).map((r) => r.join('\t')).join('\n'), '已複製已存的數據'); return; }
     if (t.id === 'btnExport') { exportXlsx(); return; }
@@ -1004,7 +1057,7 @@ td.nowrap { white-space: nowrap; }
   const TICK = 14.5, LAB = 15.5, VAL = 12.5, PH = 360;
   const SHAPES = ['circle', 'square', 'triUp', 'diamond', 'triDown', 'hex', 'star', 'plus'];
   const HC_PAL = ['#2a78d6', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#e34948', '#8a5a00', '#5d6bd8'];
-  const DEF_COL = { 'sp:CO': '#eb6834', 'sp:rest': '#4a3aa7', 'sp:c57': '#c27bb8', 'sp:c816': '#7e3fa0', 'sp:c16p': '#2e2160', 'sp:restOther': '#b3aee6', 'm:Xco2': '#121615', 'm:Xh2': '#7a827e', 'm:carbonGas': '#0f8a8a', 'm:SC2n': '#6f8f1f' };
+  const DEF_COL = { 'sp:CO': '#eb6834', 'sp:rest': '#4a3aa7', 'sp:c57': '#c27bb8', 'sp:c816': '#7e3fa0', 'sp:c16p': '#2e2160', 'sp:restOther': '#b3aee6', 'm:Xco2': '#121615', 'm:Xh2': '#7a827e', 'm:carbonGas': '#0f8a8a', 'm:SC2n': '#6f8f1f', 'm:OP2': '#1f6f8b', 'm:OP3': '#c9552c', 'm:OP4': '#6b8e23' };
   const SUBS = '₀₁₂₃₄₅₆₇₈₉';
   const chem = (s) => (/^(C\d*H\d+|CO2?|H2|O2|N2)$/.test(String(s)) ? String(s).replace(/\d/g, (d) => SUBS[+d]) : String(s));
   const isNum = (v) => v !== '' && v != null && isFinite(+v);
@@ -1016,20 +1069,20 @@ td.nowrap { white-space: nowrap; }
       conv: '轉化率 (%)', sel: '選擇性 (%)', selCF: '選擇性，扣除 CO (%)', yld: '產率 (%)', pct: '(%)',
       T: '溫度 (°C)', P: '壓力 (bar)', GHSV: 'GHSV (mL g⁻¹ h⁻¹)', TOS: '反應時間 (h)',
       tStack: '產物選擇性與轉化率', tSel: '產物選擇性', tStackOv: (w) => `產物選擇性與${w.join('、')}`,
-      gw: { conv: '轉化率', sel: '選擇性', yld: '產率', other: '氣相碳回收' }, tw: { conv: '轉化率', yld: '產率', other: '氣相碳回收' }, axJoin: (w) => `${w.join(' / ')} (%)`, tBar: '各筆數據比較', tDist: (n) => `${n} 產物分布`,
+      gw: { conv: '轉化率', sel: '選擇性', yld: '產率', other: '氣相碳回收', op: '烯/烷比' }, tw: { conv: '轉化率', yld: '產率', other: '氣相碳回收', op: '烯/烷比' }, axJoin: (w) => `${w.join(' / ')} (%)`, tBar: '各筆數據比較', tDist: (n) => `${n} 產物分布`,
       tLine: (x) => (x === 'run' ? '各筆數據趨勢' : `${{ T: '溫度', P: '壓力', GHSV: 'GHSV', TOS: '反應時間' }[x]}的影響`),
       cur: '目前計算', selW: '選擇性', yldW: '產率', name: '名稱', prod: '產物',
-      time: '時間 (h)', tTime: (gs) => gs.map((g) => ({ conv: '轉化率', sel: '選擇性', yld: '產率', other: '氣相碳回收' }[g])).join('與'),
+      time: '時間 (h)', tTime: (gs) => gs.map((g) => ({ conv: '轉化率', sel: '選擇性', yld: '產率', other: '氣相碳回收', op: '烯/烷比' }[g])).join('與'),
     },
     en: {
       Xco2: 'CO₂ conversion', Xh2: 'H₂ conversion', Sco: 'CO selectivity', Yco: 'CO yield', S: (n) => `${n} selectivity`, Y: (n) => `${n} yield`, carbonGas: 'Gas-phase carbon recovery', other: (l) => `Other ${l}`, rest: 'Rest (by difference)',
       conv: 'Conversion (%)', sel: 'Selectivity (%)', selCF: 'Selectivity, CO-free (%)', yld: 'Yield (%)', pct: '(%)',
       T: 'Temperature (°C)', P: 'Pressure (bar)', GHSV: 'GHSV (mL g⁻¹ h⁻¹)', TOS: 'Time on stream (h)',
       tStack: 'Product selectivity and conversion', tSel: 'Product selectivity', tStackOv: (w) => `Product selectivity${w.length > 1 ? ', ' + w.slice(0, -1).join(', ') + ' and ' : ' and '}${w[w.length - 1]}`,
-      gw: { conv: 'Conversion', sel: 'Selectivity', yld: 'Yield', other: 'Carbon recovery' }, tw: { conv: 'conversion', yld: 'yield', other: 'carbon recovery' }, axJoin: (w) => `${w.join(' / ')} (%)`, tBar: 'Comparison', tDist: (n) => `${n}: product distribution`,
+      gw: { conv: 'Conversion', sel: 'Selectivity', yld: 'Yield', other: 'Carbon recovery', op: 'O/P ratio' }, tw: { conv: 'conversion', yld: 'yield', other: 'carbon recovery', op: 'O/P ratio' }, axJoin: (w) => `${w.join(' / ')} (%)`, tBar: 'Comparison', tDist: (n) => `${n}: product distribution`,
       tLine: (x) => (x === 'run' ? 'Trends' : `Effect of ${{ T: 'temperature', P: 'pressure', GHSV: 'GHSV', TOS: 'time on stream' }[x]}`),
       cur: 'Current', selW: 'Selectivity', yldW: 'Yield', name: 'Run', prod: 'Product',
-      time: 'Time (h)', tTime: (gs) => { const w = gs.map((g) => ({ conv: 'Conversion', sel: 'Selectivity', yld: 'Yield', other: 'Carbon recovery' }[g])); return w.length > 1 ? w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1].toLowerCase() : w[0] || ''; },
+      time: 'Time (h)', tTime: (gs) => { const w = gs.map((g) => ({ conv: 'Conversion', sel: 'Selectivity', yld: 'Yield', other: 'Carbon recovery', op: 'O/P ratio' }[g])); return w.length > 1 ? w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1].toLowerCase() : w[0] || ''; },
     },
   };
   const FTYPES = [['stack', '堆疊＋右軸疊圖'], ['bar', '分組長條'], ['line', '折線'], ['dist', '單筆分布']];
@@ -1209,7 +1262,8 @@ td.nowrap { white-space: nowrap; }
     return '#8a918e';
   }
   const restLabOf = (rows, L) => { const s = new Set(rows.map((r) => r.res.restLabel)); return s.size === 1 ? [...s][0] : L.rest; };
-  const metGrp = (k) => (k === 'Xco2' || k === 'Xh2' ? 'conv' : k === 'carbonGas' ? 'other' : k[0] === 'S' ? 'sel' : 'yld');
+  const isOP = (k) => String(k).indexOf('OP') === 0;
+  const metGrp = (k) => (isOP(k) ? 'op' : k === 'Xco2' || k === 'Xh2' ? 'conv' : k === 'carbonGas' ? 'other' : k[0] === 'S' ? 'sel' : 'yld');
   function metricCat(hcs, restLab, L) {
     const nmax = hcs.length ? Math.max(...hcs.map((h) => h.n)) : 1, c2 = `C2–C${nmax}`, multi2 = hcs.filter((h) => h.n >= 2).length >= 2;
     const out = [{ key: 'Xco2', label: L.Xco2, ck: 'm:Xco2' }, { key: 'Xh2', label: L.Xh2, ck: 'm:Xh2' }, { key: 'Sco', label: L.Sco, ck: 'sp:CO' }];
@@ -1219,6 +1273,7 @@ td.nowrap { white-space: nowrap; }
     hcs.forEach((h) => out.push({ key: 'Y:' + h.name, label: L.Y(chem(h.name)), ck: 'y:sp:' + h.name }));
     if (multi2) out.push({ key: 'YC2n', label: L.Y(c2), ck: 'y:m:SC2n' });
     out.push({ key: 'Yrest', label: L.Y(restLab), ck: 'y:sp:rest' }, { key: 'Yc57', label: L.Y('C5–C7'), ck: 'y:sp:c57' }, { key: 'Yc816', label: L.Y('C8–C16'), ck: 'y:sp:c816' }, { key: 'Yc16p', label: L.Y('C16+'), ck: 'y:sp:c16p' }, { key: 'carbonGas', label: L.carbonGas, ck: 'm:carbonGas' });
+    [2, 3, 4].forEach((n) => out.push({ key: 'OP' + n, label: `O/P C${n}`, ck: 'm:OP' + n }));
     out.forEach((m) => { m.grp = metGrp(m.key); });
     return out;
   }
@@ -1233,6 +1288,7 @@ td.nowrap { white-space: nowrap; }
         return fin(key[0] === 'Y' ? c.Y : cf ? c.S : c.Stot);
       }
       case 'carbonGas': return fin(r.carbonGas);
+      case 'OP2': case 'OP3': case 'OP4': { const q = r.op ? r.op.find((o) => 'OP' + o.n === key) : null; return q ? fin(q.ratio) : null; }
       case 'SC2n': return fin(r.hc.filter((x) => x.n >= 2).reduce((t, x) => t + (cf ? x.S : x.Stot), 0));
       case 'YC2n': return fin(r.hc.filter((x) => x.n >= 2).reduce((t, x) => t + x.Y, 0));
     }
@@ -1299,15 +1355,15 @@ td.nowrap { white-space: nowrap; }
       const tg = gs.filter((g) => g !== 'sel');
       const title = !tg.length ? L.tSel : tg.length === 1 && tg[0] === 'conv' ? L.tStack : L.tStackOv(tg.map((g) => L.tw[g]));
       const selLab = cf && ov.some((c) => c.grp === 'sel' && c.key !== 'Sco') ? L.selCF : L.sel;
-      const y2 = gs.length === 1 ? (gs[0] === 'conv' ? L.conv : gs[0] === 'yld' ? L.yld : gs[0] === 'sel' ? selLab : L.axJoin([L.gw.other])) : gs.length ? L.axJoin(gs.map((g) => L.gw[g])) : L.conv;
+      const y2 = gs.length === 1 ? (gs[0] === 'op' ? 'O/P' : gs[0] === 'conv' ? L.conv : gs[0] === 'yld' ? L.yld : gs[0] === 'sel' ? selLab : L.axJoin([L.gw.other])) : gs.length ? L.axJoin(gs.map((g) => L.gw[g])) : L.conv;
       return { title, x: xT, y: cf ? L.selCF : L.sel, y2 };
     }
     if (F.type === 'dist') { const s = distSrc(F); return { title: L.tDist(s ? s.name : L.cur), x: '', y: F.distVal === 'both' ? L.pct : F.distVal === 'Y' ? L.yld : F.basis === 'cofree' ? L.selCF : L.sel, y2: '' }; }
     const ks = F.metrics || [], grps = new Set(ks.map(metGrp));
     let y = L.pct;
-    if (grps.size === 1) { const g = [...grps][0]; y = g === 'conv' ? L.conv : g === 'yld' ? L.yld : g === 'sel' ? (F.basis === 'cofree' && ks.some((k) => k !== 'Sco') ? L.selCF : L.sel) : L.pct; }
+    if (grps.size === 1) { const g = [...grps][0]; y = g === 'conv' ? L.conv : g === 'yld' ? L.yld : g === 'sel' ? (F.basis === 'cofree' && ks.some((k) => k !== 'Sco') ? L.selCF : L.sel) : g === 'op' ? 'O/P' : L.pct; }
     const xv = F.type === 'line' ? F.xVar || 'run' : 'run';
-    if (xv === 'time') { const order = ['conv', 'sel', 'yld', 'other'].filter((g) => grps.has(g)); return { title: order.length ? L.tTime(order) : L.tLine('TOS'), x: L.time, y, y2: '' }; }
+    if (xv === 'time') { const order = ['conv', 'sel', 'yld', 'other', 'op'].filter((g) => grps.has(g)); return { title: order.length ? L.tTime(order) : L.tLine('TOS'), x: L.time, y, y2: '' }; }
     return { title: F.type === 'bar' ? L.tBar : L.tLine(xv), x: xv === 'run' ? '' : L[xv], y, y2: '' };
   }
   const pick = (v, d) => (v != null && v !== '' ? v : d);
@@ -1385,7 +1441,7 @@ td.nowrap { white-space: nowrap; }
       if (F.convLine !== false && pts.length > 1) g += `<path d="M${pts.map((p) => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join('L')}" fill="none" stroke="${col}" stroke-width="2"${j % 2 ? ' stroke-dasharray="6 4"' : ''}/>`;
       pts.forEach((p) => {
         g += marker(c.shape, p.x, p.y, 5.5, col, '#ffffff', 1.5);
-        if (F.labels === 'value') g += `<text x="${p.x}" y="${p.y - 11}" text-anchor="middle" font-family='${SANS}' font-size="${VAL}" font-weight="600" fill="${col}" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke">${p.v.toFixed(1)}</text>`;
+        if (F.labels === 'value') g += `<text x="${p.x}" y="${p.y - 11}" text-anchor="middle" font-family='${SANS}' font-size="${VAL}" font-weight="600" fill="${col}" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke">${p.v.toFixed(c.grp === 'op' ? 2 : 1)}</text>`;
       });
     });
     if (TS && !OS) pxAll.forEach((x) => { g += `<line x1="${m.l + x}" x2="${m.l + x}" y1="${m.t + PH}" y2="${m.t + PH + 5}" stroke="${C_AXIS}" stroke-width="1"/>`; });
@@ -1423,7 +1479,7 @@ td.nowrap { white-space: nowrap; }
         if (v >= base) { if (yb - yv > 0.4) g += `<path d="${roundTop(bx, yv, w, yb - yv, Math.min(4, w / 3))}" fill="${col}"${bs()}/>`; }
         else g += `<rect x="${bx}" y="${yb}" width="${w}" height="${Math.max(0, yv - yb)}" fill="${col}"${bs()}/>`;
         if (F.labels === 'value') {
-          const t = v.toFixed(1), cx = bx + w / 2, ty = v >= base ? yv - 6 : yv + 16;
+          const t = v.toFixed(mm.grp === 'op' ? 2 : 1), cx = bx + w / 2, ty = v >= base ? yv - 6 : yv + 16;
           g += vRot ? `<text transform="translate(${cx + VAL * 0.36} ${v >= base ? yv - 6 : yv + 6}) rotate(-90)" text-anchor="${v >= base ? 'start' : 'end'}" font-family='${SANS}' font-size="${VAL}" fill="${C_LAB}">${t}</text>` : tx(cx, ty, t, { a: 'middle', fs: VAL });
         }
       });
@@ -1471,7 +1527,7 @@ td.nowrap { white-space: nowrap; }
       const col = colOf(mm.ck, hcDef), shape = SHAPES[j % SHAPES.length];
       const pts = rows.map((p) => [m.l + sx(p.x), p.v[j]]).filter((q) => q[1] != null).map(([x, v]) => [x, sy(v), v]);
       if (F.convLine !== false && pts.length > 1) g += `<path d="M${pts.map((q) => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join('L')}" fill="none" stroke="${col}" stroke-width="2"/>`;
-      pts.forEach((q) => { g += marker(shape, q[0], q[1], 5.5, col, '#ffffff', 1.5); if (F.labels === 'value') g += tx(q[0], q[1] - 11, q[2].toFixed(1), { a: 'middle', fs: VAL, c: col }); });
+      pts.forEach((q) => { g += marker(shape, q[0], q[1], 5.5, col, '#ffffff', 1.5); if (F.labels === 'value') g += tx(q[0], q[1] - 11, q[2].toFixed(mm.grp === 'op' ? 2 : 1), { a: 'middle', fs: VAL, c: col }); });
     });
     if (xl.trim()) g += tx(m.l + plotW / 2, H - 10, xl, { a: 'middle', fs: LAB });
     g += yLab(20, m.t + PH / 2, yl, -90);
@@ -1518,16 +1574,16 @@ td.nowrap { white-space: nowrap; }
   function figData(F) {
     if (F.type === 'stack' && isTime(F)) {
       const S = stackSpec(F);
-      return [[S.L.time, S.L.name].concat(S.segs.map((s) => s.label + ' (%)'), S.convs.map((c) => c.label + ' (%)'))]
+      return [[S.L.time, S.L.name].concat(S.segs.map((s) => s.label + ' (%)'), S.convs.map((c) => c.label + (c.grp === 'op' ? '' : ' (%)')))]
         .concat(S.rows.map((r) => [r.t, r.runName].concat(S.segs.map((s) => rd(s.v(r))), S.convs.map((c) => rd(c.v(r))))));
     }
     if (F.type === 'line' && isTime(F)) {
       const S = metSpec(F);
-      return [[S.L.time, S.L.name].concat(S.mets.map((mm) => mm.label + ' (%)'))].concat(S.rows.map((r, i) => [r.t, r.runName].concat(S.vals[i].map(rd))));
+      return [[S.L.time, S.L.name].concat(S.mets.map((mm) => mm.label + (mm.grp === 'op' ? '' : ' (%)')))].concat(S.rows.map((r, i) => [r.t, r.runName].concat(S.vals[i].map(rd))));
     }
     if (F.type === 'stack') {
       const S = stackSpec(F);
-      return [[S.L.name].concat(S.segs.map((s) => s.label + ' (%)'), S.convs.map((c) => c.label + ' (%)'))]
+      return [[S.L.name].concat(S.segs.map((s) => s.label + ' (%)'), S.convs.map((c) => c.label + (c.grp === 'op' ? '' : ' (%)')))]
         .concat(S.rows.map((r) => [r.name].concat(S.segs.map((s) => rd(s.v(r))), S.convs.map((c) => rd(c.v(r))))));
     }
     if (F.type === 'dist') {
@@ -1536,7 +1592,7 @@ td.nowrap { white-space: nowrap; }
       return [head].concat(S.cats.map((c) => [c.label].concat(S.showS ? [rd(c.S)] : [], S.showY ? [rd(c.Y)] : [])));
     }
     const S = metSpec(F), xv = F.type === 'line' && F.xVar && F.xVar !== 'run' ? F.xVar : null;
-    return [[S.L.name].concat(xv ? [S.L[xv]] : [], S.mets.map((mm) => mm.label + ' (%)'))]
+    return [[S.L.name].concat(xv ? [S.L[xv]] : [], S.mets.map((mm) => mm.label + (mm.grp === 'op' ? '' : ' (%)')))]
       .concat(S.rows.map((r, i) => [r.name].concat(xv ? [isNum(r.cond[xv]) ? +r.cond[xv] : ''] : [], S.vals[i].map(rd))));
   }
   // colours a figure uses, for its colour pickers
@@ -1573,7 +1629,7 @@ td.nowrap { white-space: nowrap; }
     if (F.type === 'stack') {
       const S = stackSpec(F);
       const ovg = (g, l) => { const L2 = S.ovCat.filter((mm) => mm.grp === g); return L2.length ? `<div class="mgroup"><span class="k">${l}</span><span class="chips">${L2.map((mm) => chipH('fconv', mm.key, mm.label, !!(F.conv && F.conv[mm.key]), colOf(ovCk(mm), S.hcDef))).join('')}</span></div>` : ''; };
-      c2 = xSel(F, [['run', '依順序（顯示名稱）'], ['time', '時間軸（每個時間點點選一筆）']]) + basis + split + `<div class="mgroups"><div class="mgroup"><span class="k">右軸疊圖</span><span class="muted small" style="padding-top:4px">可複選；點選的指標畫成點線，疊在長條上，用右側的軸</span></div>${ovg('conv', '轉化率')}${ovg('sel', '選擇性')}${ovg('yld', '產率')}${ovg('other', '其他')}</div>` +
+      c2 = xSel(F, [['run', '依順序（顯示名稱）'], ['time', '時間軸（每個時間點點選一筆）']]) + basis + split + `<div class="mgroups"><div class="mgroup"><span class="k">右軸疊圖</span><span class="muted small" style="padding-top:4px">可複選；點選的指標畫成點線，疊在長條上，用右側的軸（烯/烷比是比值，不能和 % 類的指標一起疊）</span></div>${ovg('conv', '轉化率')}${ovg('sel', '選擇性')}${ovg('yld', '產率')}${ovg('other', '其他')}${ovg('op', '烯/烷比')}</div>` +
         `<label class="field" for="fConvLine"><input type="checkbox" id="fConvLine"${F.convLine !== false ? ' checked' : ''}> 右軸連線</label>`;
     } else if (F.type === 'dist') {
       c2 = `<label class="field" for="fdRid">數據 <select id="fdRid"><option value="cur"${F.distRid === 'cur' || !state.runs.some((r) => r.id === F.distRid) ? ' selected' : ''}>目前計算</option>${state.runs.map((r) => `<option value="${esc(r.id)}"${F.distRid === r.id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>` +
@@ -1581,7 +1637,7 @@ td.nowrap { white-space: nowrap; }
     } else {
       const S = metSpec(F), sel = new Set(F.metrics || []);
       const grp = (g, l) => { const L2 = S.cat.filter((mm) => mm.grp === g); return L2.length ? `<div class="mgroup"><span class="k">${l}</span><span class="chips">${L2.map((mm) => chipH('fmet', mm.key, mm.label, sel.has(mm.key), colOf(mm.ck, S.hcDef))).join('')}</span></div>` : ''; };
-      c2 = `<div class="mgroups">${grp('conv', '轉化率')}${grp('sel', '選擇性')}${grp('yld', '產率')}${grp('other', '其他')}</div>` + basis +
+      c2 = `<div class="mgroups">${grp('conv', '轉化率')}${grp('sel', '選擇性')}${grp('yld', '產率')}${grp('other', '其他')}${grp('op', '烯/烷比')}</div>` + basis +
         (F.type === 'line' ? `${xSel(F, XVARS)}<label class="field" for="fConvLine"><input type="checkbox" id="fConvLine"${F.convLine !== false ? ' checked' : ''}> 連線</label>` : '');
     }
     $('#figCtl2').innerHTML = c2;
@@ -1743,7 +1799,7 @@ td.nowrap { white-space: nowrap; }
   let grpName = '';
   const GRP = {
     list: () => (state.groups || (state.groups = [])),
-    scopes: () => ({ fig: { items: () => curFig().items, id: (it) => it.rid, after: () => refreshFig() }, pub: { items: () => pubState().items, id: (it) => it.rid, after: () => { renderPub(); save(); } } }),
+    scopes: () => ({ fig: { items: () => curFig().items, id: (it) => it.rid, after: () => refreshFig() }, rs: { items: () => visibleRuns().map((r) => ({ rid: r.id, get on() { return !!runUI().sel[r.id]; }, set on(v) { runUI().sel[r.id] = !!v; } })), id: (it) => it.rid, after: () => { renderRuns(); renderRunTools(); renderFigEditor(); renderPub(); save(); } }, pub: { items: () => pubState().items, id: (it) => it.rid, after: () => { renderPub(); save(); } } }),
     bar(sc) {
       const gs = GRP.list(), sel = (state.grpSel || {})[sc] || '';
       return `<div class="grpbar"><button type="button" class="btn" data-gall="${sc}">全選</button><button type="button" class="btn" data-gnone="${sc}">取消全選</button><span class="gsep">資料群組</span>`
@@ -1850,8 +1906,8 @@ td.nowrap { white-space: nowrap; }
     if ((b = t.closest('[data-fbasis]'))) { F.basis = b.dataset.fbasis; refreshFig(); return true; }
     if ((b = t.closest('[data-flab]'))) { F.labels = b.dataset.flab; refreshFig(); return true; }
     if ((b = t.closest('[data-fdval]'))) { F.distVal = b.dataset.fdval; refreshFig(); return true; }
-    if ((b = t.closest('[data-fconv]'))) { const k = b.dataset.fconv; F.conv = Object.assign({}, F.conv, { [k]: !(F.conv && F.conv[k]) }); refreshFig(); return true; }
-    if ((b = t.closest('[data-fmet]'))) { const k = b.dataset.fmet, s = new Set(F.metrics || []); if (s.has(k)) s.delete(k); else s.add(k); F.metrics = [...s]; refreshFig(); return true; }
+    if ((b = t.closest('[data-fconv]'))) { const k = b.dataset.fconv, on = !(F.conv && F.conv[k]); F.conv = Object.assign({}, F.conv, { [k]: on }); if (on) Object.keys(F.conv).forEach((q) => { if (q !== k && isOP(q) !== isOP(k)) F.conv[q] = false; }); refreshFig(); return true; }
+    if ((b = t.closest('[data-fmet]'))) { const k = b.dataset.fmet, s = new Set(F.metrics || []); if (s.has(k)) s.delete(k); else { s.add(k); [...s].forEach((q) => { if (q !== k && isOP(q) !== isOP(k)) s.delete(q); }); } F.metrics = [...s]; refreshFig(); return true; }
     if ((b = t.closest('[data-fmv]'))) { const i = +b.dataset.fmv, j = i + +b.dataset.dir; if (j >= 0 && j < F.items.length) { const x = F.items[i]; F.items[i] = F.items[j]; F.items[j] = x; } refreshFig(); return true; }
     if (t.id === 'figTauto') {
       // closest saved run by TOS within half a step of each time point

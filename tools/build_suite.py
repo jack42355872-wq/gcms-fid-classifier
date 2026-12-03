@@ -64,6 +64,12 @@ PATCHES = {
     ), (
         "$('#opNote').textContent = missing.length ? `校正方法裡沒有 ${[...new Set(missing)].join('、')}（名稱要寫成 CnH2n / CnH2n+2），對應的 O/P 算不出來；到「校正方法」新增那一列（RT、係數、角色＝烴類、碳數）。` : 'O/P = 烯烴出口流量 ÷ 烷烴出口流量（同碳數，所以等於莫耳比）。';",
         "$('#opNote').textContent = (missing.length ? `校正方法裡沒有 ${[...new Set(missing)].join('、')}（名稱要寫成 CnH2n / CnH2n+2），對應的 O/P 算不出來；到「校正方法」新增那一列（RT、係數、角色＝烴類、碳數）。` : '') + (undet.length ? `${[...new Set(undet)].join('、')} 在校正方法裡，但這筆數據沒有對到峰，對應的 O/P 留空（沒偵測到不等於 0）。` : '') || 'O/P = 烯烴出口流量 ÷ 烷烴出口流量（同碳數，所以等於莫耳比）。';",
+    ), (
+        # 2026-12-03 artifact: the saved-runs bar renders its 「加入／移出選定群組」 buttons disabled when nothing is
+        # ticked, and ticking a row only refreshes the counter, so the buttons stay disabled until something else
+        # redraws the bar (filter change, group action). Refresh them together with the counter.
+        "e.textContent = `顯示 ${v} / 共 ${state.runs.length} 筆，已勾 ${visibleRuns().filter((r) => runUI().sel[r.id]).length} 筆`; } }",
+        "const n = visibleRuns().filter((r) => runUI().sel[r.id]).length; e.textContent = `顯示 ${v} / 共 ${state.runs.length} 筆，已勾 ${n} 筆`; const off = !((state.grpSel || {}).rs && n); ['#runGAdd', '#runGRem'].forEach((b) => { if ($(b)) $(b).disabled = off; }); } }",
     )],
 }
 
