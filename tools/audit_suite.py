@@ -29,7 +29,8 @@ HOST_ALLOW = {'fonts.googleapis.com', 'fonts.gstatic.com', 'www.w3.org'}
 # The instrument guide is a static document whose <a> links point to the official booking and payment
 # pages. It has no script, so these hosts are only contacted when a reader clicks a link.
 LINK_HOSTS = {'guide.html': {'vir.nstc.gov.tw', 'cfc.ncku.edu.tw', 'ctrmost-cfc.ncku.edu.tw', 'cis-cfc.ncku.edu.tw',
-                             'cis.cfc.ncku.edu.tw', 'che.ncku.edu.tw', 'forms.gle', 'gcms-fid-classifier.onrender.com'}}
+                             'cis.cfc.ncku.edu.tw', 'che.ncku.edu.tw', 'forms.gle', 'github.com',
+                             'gcms-fid-classifier.onrender.com'}}
 
 # claude.use('<name>') capabilities the bridge answers. Anything else is rejected by bridge.js.
 CAPABILITY_ALLOW = {'downloads', 'permissions'}

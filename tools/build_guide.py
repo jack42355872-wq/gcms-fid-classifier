@@ -1,16 +1,11 @@
-"""Build static/suite/guide.html (the 儀器指南 tab) from the lab's Markdown guide.
+"""Build static/suite/guide.html (the 儀器指南 tab) from guide/guide.md.
 
-    python tools/build_guide.py ["<guide.md>"]
+    python tools/build_guide.py
 
-Without an argument it takes the newest *_SAF組_儀器檢測與繳費指南.md in saf-research/中油計畫.
-The Markdown file is the only place to edit; never edit guide.html by hand.
-
-This site is public, so the web copy differs from the Markdown on purpose:
-  * e-mail addresses are removed (extensions stay; the official pages linked in the guide list the e-mails),
-  * the 待確認清單 section and lines sourced from conversation (口述) are left out.
-The build stops if an e-mail address or a mobile number would still be published.
+Edit guide/guide.md only; never edit guide.html by hand. Needs nothing but the Python standard library.
+This site and its repository are public: the build drops e-mail addresses, the 待確認清單 section and lines
+marked 口述, and stops if an e-mail address or a mobile number would still be published.
 """
-import glob
 import html
 import os
 import re
@@ -18,7 +13,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.normpath(os.path.join(HERE, '..', 'static', 'suite', 'guide.html'))
-SRC_GLOB = os.path.normpath(os.path.join(HERE, '..', '..', '..', '中油計畫', '*_SAF組_儀器檢測與繳費指南.md'))
+SRC = os.path.normpath(os.path.join(HERE, '..', 'guide', 'guide.md'))
 SKIP_SECTIONS = ('待確認清單',)
 EMAIL = r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 
@@ -207,10 +202,7 @@ summary { cursor:pointer; font-weight:500; }
 
 
 def main():
-    src = sys.argv[1] if len(sys.argv) > 1 else max(glob.glob(SRC_GLOB), default=None)
-    if not src:
-        sys.exit('STOP: guide Markdown not found')
-    md = open(src, encoding='utf-8').read()
+    md = open(SRC, encoding='utf-8').read()
     upd = re.search(r'最後更新：(\d{4}-\d{2}-\d{2})', md).group(1)
     body, toc = convert(public_copy(md))
     body = body.replace('</h1>', f'</h1>\n<p class="upd">最後更新：{upd}</p>', 1)

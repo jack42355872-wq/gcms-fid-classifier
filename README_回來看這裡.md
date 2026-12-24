@@ -92,5 +92,5 @@ gcms-web/
 - 三個函式庫（SheetJS、ExcelJS、Plotly）放在 `static/vendor/`，版本與雜湊記在 `VERSIONS.txt`，不再連外部 CDN。升級要換檔案並更新 VERSIONS.txt。
 - 六個工具的數據存在使用者自己的瀏覽器（IndexedDB），不在伺服器；總覽頁有備份／還原，並顯示上次備份距今幾天。
 - **第六個工具「液相回收率計算」（2026-11-02 加入）**：學長只傳了這一個單檔 html（不在他的 index.html 裡），所以用 `python -I tools/build_suite.py --module rec "<單檔.html>"` 產生 `static/suite/rec.html`，原檔存在 `tools/src/rec.html`。它沒有任何 patch，只有 `localStorage` 被改接共用儲存（鍵 `rec-in`，備份會收）。他改版再傳來時，同一行指令重跑即可。整包重建（用他的 index.html）不會動到它。外殼要登記的地方：`shell.html` 的 `TOOLS`、`summaries()`、還原確認的 `has` 清單，以及幾處「幾個工具」的文字。
-- **「儀器指南」分頁（2026-12-24 加入）**：給學弟妹的儀器送測、預約、價格與繳費說明，是純文件（約 40 KB、沒有程式、點開才載入）。**只改 Markdown 原稿** `saf-research/中油計畫/*_SAF組_儀器檢測與繳費指南.md`，再跑 `python tools/build_guide.py` 產生 `static/suite/guide.html`，然後 commit＋push。網站是公開的，產生時會自動拿掉 e-mail 與「待確認清單」，有手機號碼或 e-mail 殘留就停止。
+- **「儀器指南」分頁（2026-12-24 加入）**：給學弟妹的儀器送測、預約、價格與繳費說明，是純文件（約 40 KB、沒有程式、點開才載入）。**只改 Markdown 原稿** `guide/guide.md`，再跑 `python tools/build_guide.py` 產生 `static/suite/guide.html`，然後 commit＋push。網站是公開的，產生時會自動拿掉 e-mail 與「待確認清單」，有手機號碼或 e-mail 殘留就停止。學弟妹接手的步驟在指南第 7 節，給 Claude 的規則在 `CLAUDE.md`。
 - 還原整件事：`git revert 8fc788b` 之後的提交即可回到只有 FID 分類的版本（`/` 會變回分類頁）。
