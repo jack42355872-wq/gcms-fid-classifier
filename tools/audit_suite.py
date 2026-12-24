@@ -26,6 +26,11 @@ TARGETS = (glob.glob(os.path.join(ROOT, 'static', 'suite', '*.html')) +
 # Fonts are cosmetic and fall back to system fonts; w3.org only appears as the SVG xmlns string.
 HOST_ALLOW = {'fonts.googleapis.com', 'fonts.gstatic.com', 'www.w3.org'}
 
+# The instrument guide is a static document whose <a> links point to the official booking and payment
+# pages. It has no script, so these hosts are only contacted when a reader clicks a link.
+LINK_HOSTS = {'guide.html': {'vir.nstc.gov.tw', 'cfc.ncku.edu.tw', 'ctrmost-cfc.ncku.edu.tw', 'cis-cfc.ncku.edu.tw',
+                             'cis.cfc.ncku.edu.tw', 'che.ncku.edu.tw', 'forms.gle', 'gcms-fid-classifier.onrender.com'}}
+
 # claude.use('<name>') capabilities the bridge answers. Anything else is rejected by bridge.js.
 CAPABILITY_ALLOW = {'downloads', 'permissions'}
 
@@ -56,8 +61,10 @@ def main():
             for m in re.finditer(pat, text, re.IGNORECASE):
                 problems.append(f'{name}: {why}: {m.group(0)!r}')
         for host in set(re.findall(r'https?://([A-Za-z0-9.-]+)', text)):
-            if host not in HOST_ALLOW:
+            if host not in HOST_ALLOW and host not in LINK_HOSTS.get(name, set()):
                 problems.append(f'{name}: host not on allowlist: {host}')
+        if name in LINK_HOSTS and re.search(r'<(script|img|iframe|link|form)\b', text, re.IGNORECASE):
+            problems.append(f'{name}: must stay a plain document (no script, embeds or forms)')
         for cap in re.findall(r'\.use\(\s*[\'"]([A-Za-z_]+)[\'"]\s*\)', text):
             if cap not in CAPABILITY_ALLOW:
                 problems.append(f'{name}: unexpected capability use({cap!r})')

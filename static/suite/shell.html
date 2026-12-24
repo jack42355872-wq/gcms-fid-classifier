@@ -125,7 +125,7 @@ button, input { font: inherit; color: inherit; }
       <div class="home-in">
         <div>
           <div class="eyebrow">總覽</div>
-          <h1>七個分析工具，一個工作區</h1>
+          <h1>七個分析工具與一份儀器指南</h1>
           <p class="lead">從上方選單切換工具。開過的工具會留在背景，正在編輯的數據、勾選和圖都維持原樣。除了 FID 分類，其餘六個工具的數據都存在這個瀏覽器裡，關掉頁面再打開會自動還原。</p>
         </div>
         <div id="storeWarn" class="warnbar" hidden></div>
@@ -184,6 +184,8 @@ button, input { font: inherit; color: inherit; }
       what: 'GC-MS / FID 譜圖排成 m × n 子圖，加標題與操作條件，輸出論文用圖。', io: 'Shimadzu ASCII / CSV / xlsx → PNG、SVG' },
     { id: 'l16', src: '/static/suite/l16.html', name: 'L16 最佳化工作台', tab: 'L16 最佳化', sub: 'L16(4⁵) · Pareto', cat: '實驗設計',
       what: '正交實驗的主效應、二階模型與預測能力、加權篩選、約束最佳化與等高線，並可分輪加入新實驗重新建模。', io: '實驗表（4 參數 + 指標）+ 新增輪次 → 最佳條件、事前檢驗、匯出文字' },
+    { id: 'guide', src: '/static/suite/guide.html', name: '儀器檢測與繳費指南', tab: '儀器指南', sub: '送測 · 繳費', cat: '說明文件',
+      what: 'XPS、XRD、SEM、TEM、BET、XRF、TPR／TPD 要送成大哪個單位、在哪裡預約、各地點價格、怎麼繳費，以及忘記繳費時的補救方式。', io: '說明文件，不需要上傳資料' },
   ];
   const BY = Object.fromEntries(TOOLS.map((t) => [t.id, t]));
   const IDS = ['home'].concat(TOOLS.map((t) => t.id));
@@ -365,6 +367,7 @@ button, input { font: inherit; color: inherit; }
   async function summaries() {
     const out = {};
     out.fid = '不在瀏覽器存資料 · 每次上傳即時分析';
+    out.guide = '唯讀文件 · 不存資料';
     // reactor
     const [rf, rs] = await Promise.all([idbGet('reactor-seg', 'file'), idbGet('reactor-seg', 'segs')]);
     if (rs && Array.isArray(rs.segs)) {
@@ -423,8 +426,8 @@ button, input { font: inherit; color: inherit; }
       return `<div class="mrow" role="listitem">
         <div class="mname"><b>${esc(t.name)}</b><span class="cat">${esc(t.cat)}</span></div>
         <div class="mwhat"><span>${esc(t.what)}</span><span class="io">${esc(t.io)}</span></div>
-        <div class="mnow"><span class="sum">${S[t.id]}</span><span class="pill${live ? ' on' : ''}"><span class="dot${live ? ' on' : ''}" aria-hidden="true"></span>${live ? '已開啟，數據保留中' : '尚未開啟'}</span></div>
-        <div class="open"><button type="button" class="btn${live ? '' : ' primary'}" data-open="${t.id}">${live ? '回到工具' : '開啟'}</button></div>
+        <div class="mnow"><span class="sum">${S[t.id]}</span><span class="pill${live ? ' on' : ''}"><span class="dot${live ? ' on' : ''}" aria-hidden="true"></span>${live ? (t.id === 'guide' ? '已開啟' : '已開啟，數據保留中') : '尚未開啟'}</span></div>
+        <div class="open"><button type="button" class="btn${live ? '' : ' primary'}" data-open="${t.id}">${live ? (t.id === 'guide' ? '回到指南' : '回到工具') : '開啟'}</button></div>
       </div>`;
     }).join('');
     try {
